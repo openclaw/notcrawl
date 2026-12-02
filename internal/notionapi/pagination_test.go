@@ -32,10 +32,10 @@ func TestAPIPagination(t *testing.T) {
 			return len(items), err
 		}},
 		{"legacy-query", "/databases/database/query", "2022-06-28", func(ctx context.Context, c Client, st *store.Store) (int, error) {
-			return c.queryCollection(ctx, st, "database", map[string]bool{})
+			return c.queryCollection(ctx, st, "database", &collectionDiscovery{seenPages: map[string]bool{}})
 		}},
 		{"query", "/data_sources/database/query", "2026-03-11", func(ctx context.Context, c Client, st *store.Store) (int, error) {
-			return c.queryCollection(ctx, st, "database", map[string]bool{})
+			return c.queryCollection(ctx, st, "database", &collectionDiscovery{seenPages: map[string]bool{}})
 		}},
 		{"blocks", "/blocks/page/children", "2026-03-11", func(ctx context.Context, c Client, st *store.Store) (int, error) {
 			count, _, err := c.walkBlocks(ctx, st, "page", "page", "space")

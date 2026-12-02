@@ -19,6 +19,7 @@ type discoveryFixture struct {
 	rows        []string
 	collections bool
 	failure     string
+	queryPages  map[string]obj
 }
 
 func discoveryPage(id string) obj {
@@ -46,6 +47,20 @@ func (f *discoveryFixture) serve(w http.ResponseWriter, r *http.Request) {
 			response["results"] = []any{obj{"object": strings.TrimPrefix(operation, "search-"), "id": "collection"}}
 		}
 	} else if strings.HasSuffix(operation, "/query") {
+		if f.queryPages != nil {
+			var body obj
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				http.Error(w, "invalid query request", http.StatusBadRequest)
+				return
+			}
+			page, ok := f.queryPages[body.string("start_cursor")]
+			if !ok {
+				http.Error(w, "unexpected query cursor", http.StatusBadRequest)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(page)
+			return
+		}
 		for _, id := range f.rows {
 			response["results"] = append(response["results"].([]any), discoveryPage(id))
 		}
@@ -236,6 +251,64 @@ func TestSyncIncludesCollectionRowsInDiscovery(t *testing.T) {
 			}
 			assertDiscoveryPage(t, st, "row", true)
 			assertDiscoveryPage(t, st, "omitted", false)
+		})
+	}
+}
+
+func TestSyncCollectionQueryCompleteness(t *testing.T) {
+	for _, test := range []struct {
+		name    string
+		version string
+		cursor  string
+		status  string
+	}{
+		{name: "incomplete before the terminal page", status: "incomplete"},
+		{name: "incomplete on the terminal page", cursor: "next", status: "incomplete"},
+		{name: "complete", cursor: "next", status: "complete"},
+		{name: "legacy response without status", version: "2022-06-28"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			f := &discoveryFixture{pages: []string{"omitted"}}
+			client, st := newDiscoveryTest(t, f)
+			client.Version = test.version
+			ctx := context.Background()
+			if _, err := client.Sync(ctx, st); err != nil {
+				t.Fatal(err)
+			}
+			assertDiscoveryPage(t, st, "omitted", true)
+
+			f.pages, f.collections = nil, true
+			f.queryPages = map[string]obj{
+				"":     {"results": []any{discoveryPage("row1")}, "has_more": true, "next_cursor": "next"},
+				"next": {"results": []any{discoveryPage("row2")}, "has_more": false, "next_cursor": nil},
+			}
+			incomplete := test.status == "incomplete"
+			if test.status != "" {
+				status := obj{"type": test.status}
+				if incomplete {
+					status["incomplete_reason"] = "query_result_limit_reached"
+				}
+				f.queryPages[test.cursor]["request_status"] = status
+			}
+
+			summary, err := client.Sync(ctx, st)
+			if err != nil || summary.DatabaseRows != 2 {
+				t.Fatalf("sync summary = %+v, %v; want two query rows", summary, err)
+			}
+			assertDiscoveryPage(t, st, "omitted", incomplete)
+			for _, id := range []string{"row1", "row2"} {
+				live, err := st.RecordHasLiveSource(ctx, "page", id, SourceName)
+				if err != nil || !live {
+					t.Errorf("new row %s source alive = %v, %v; want true", id, live, err)
+				}
+			}
+			if incomplete {
+				if len(summary.Warnings) != 1 || !strings.Contains(summary.Warnings[0], "incomplete") {
+					t.Errorf("warnings = %q; want one incomplete query warning", summary.Warnings)
+				}
+			} else if len(summary.Warnings) != 0 {
+				t.Errorf("warnings = %q; want no warning on complete discovery", summary.Warnings)
+			}
 		})
 	}
 }

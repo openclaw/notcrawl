@@ -61,6 +61,10 @@ Verbose diagnostics go to stderr and report source phases, elapsed time, and cou
 
 Official API requests have a 60-second timeout. Read-only requests retry transient failures, including request timeouts, up to four total attempts while the sync context remains active. Canceling the sync or reaching its caller deadline stops retries.
 
+When Notion marks a collection query incomplete, such as when a data source
+query hits Notion's 10,000-row limit, sync warns about the partial results,
+imports the returned rows, and keeps existing API pages that were not returned.
+
 Notion MCP can repair known incomplete pages, fetch a page by ID or URL, or run a bounded workspace search:
 
 ```sh
