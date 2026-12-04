@@ -95,8 +95,9 @@ func (c Client) Sync(ctx context.Context, st *store.Store) (Summary, error) {
 	if err != nil {
 		return s, err
 	}
+	discovery := collectionDiscovery{seenPages: seenPages}
 	for _, collection := range collections {
-		rows, err := c.ingestCollection(ctx, st, collection, seenPages)
+		rows, err := c.ingestCollection(ctx, st, collection, &discovery)
 		if err != nil {
 			return s, err
 		}
@@ -105,7 +106,11 @@ func (c Client) Sync(ctx context.Context, st *store.Store) (Summary, error) {
 		c.tracePhase("collections", "progress", started, "databases", s.Databases, "database_rows", s.DatabaseRows)
 	}
 	c.tracePhase("collections", "finished", started, "databases", s.Databases, "database_rows", s.DatabaseRows)
-	if s.Pages == 0 && s.Databases == 0 && s.Blocks == 0 && s.Comments == 0 {
+	switch {
+	case discovery.incomplete:
+		complete = false
+		s.Warnings = append(s.Warnings, "Notion API collection query returned incomplete results. Keeping existing API pages.")
+	case s.Pages == 0 && s.Databases == 0 && s.Blocks == 0 && s.Comments == 0:
 		complete = false
 		status, err := st.Status(ctx)
 		if err != nil {
@@ -116,7 +121,7 @@ func (c Client) Sync(ctx context.Context, st *store.Store) (Summary, error) {
 			warning = fmt.Sprintf("%s Existing local mirror still has %d pages.", warning, status.Pages)
 		}
 		s.Warnings = append(s.Warnings, warning)
-	} else if len(seenPages) == 0 {
+	case len(seenPages) == 0:
 		complete = false
 		s.Warnings = append(s.Warnings, "Notion API discovery returned databases but no pages or rows; keeping existing API pages.")
 	}

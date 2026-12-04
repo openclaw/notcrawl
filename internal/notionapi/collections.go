@@ -10,7 +10,12 @@ import (
 	"github.com/openclaw/notcrawl/internal/store"
 )
 
-func (c Client) ingestCollection(ctx context.Context, st *store.Store, collection obj, seenPages map[string]bool) (int, error) {
+type collectionDiscovery struct {
+	seenPages  map[string]bool
+	incomplete bool
+}
+
+func (c Client) ingestCollection(ctx context.Context, st *store.Store, collection obj, discovery *collectionDiscovery) (int, error) {
 	id := collection.string("id")
 	raw := notiontext.MarshalRaw(collection)
 	parent := collection.mapObj("parent")
@@ -42,10 +47,10 @@ func (c Client) ingestCollection(ctx context.Context, st *store.Store, collectio
 	}); err != nil {
 		return 0, err
 	}
-	return c.queryCollection(ctx, st, id, seenPages)
+	return c.queryCollection(ctx, st, id, discovery)
 }
 
-func (c Client) queryCollection(ctx context.Context, st *store.Store, collectionID string, seenPages map[string]bool) (int, error) {
+func (c Client) queryCollection(ctx context.Context, st *store.Store, collectionID string, discovery *collectionDiscovery) (int, error) {
 	var count int
 	cursor := ""
 	seen := map[string]bool{}
@@ -63,10 +68,14 @@ func (c Client) queryCollection(ctx context.Context, st *store.Store, collection
 		if err != nil {
 			return count, err
 		}
+		// A capped query can still return usable rows and a next cursor.
+		if resp.mapObj("request_status").string("type") == "incomplete" {
+			discovery.incomplete = true
+		}
 		for _, item := range items {
 			if itemType := item.string("object"); itemType != "" && itemType != "page" {
 				if itemType == c.collectionSearchType() {
-					if _, err := c.ingestCollection(ctx, st, item, seenPages); err != nil {
+					if _, err := c.ingestCollection(ctx, st, item, discovery); err != nil {
 						return count, err
 					}
 				} else {
@@ -78,7 +87,7 @@ func (c Client) queryCollection(ctx context.Context, st *store.Store, collection
 			if _, _, _, err := c.ingestPage(ctx, st, item, ingestPageOptions{CollectionID: collectionID}); err != nil {
 				return count, err
 			}
-			seenPages[item.string("id")] = true
+			discovery.seenPages[item.string("id")] = true
 			count++
 		}
 		next, more, err := nextListCursor(resp, seen, "Notion collection query")

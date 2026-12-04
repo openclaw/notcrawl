@@ -91,12 +91,14 @@ and clears API page-block completion. Source retirement, fallback promotion,
 and FTS updates commit together. Other live sources survive; rediscovered API
 records clear their tombstones. Canonical and raw recovery rows are retained.
 Discovery with no pages or rows (including database-only results), malformed
-discovery responses, errors, cancellation, incomplete block walks, and targeted
-ingestion never trigger omission reconciliation. Restricted user listing does
-not prevent complete page discovery. Collection rows participate, but database
-containers do not have omission tombstones. This mirror policy treats omission
-as unavailable API coverage, not proof of deletion; Notion search does not
-guarantee an exhaustive inventory.
+discovery responses, errors, cancellation, incomplete block walks, incomplete
+collection queries, and targeted ingestion never trigger omission reconciliation.
+If any collection query page reports `request_status.type: incomplete`, sync
+warns and still ingests returned rows from all available pages. Restricted user
+listing does not prevent complete page discovery. Collection rows participate,
+but database containers do not have omission tombstones. This mirror policy
+treats omission as unavailable API coverage, not proof of deletion; Notion
+search does not guarantee an exhaustive inventory.
 
 Official API requests retain a 60-second client timeout and a four-attempt limit. Request-local timeouts, including response-body stalls, may retry only for replay-safe reads (GET/HEAD, search, and database/data-source queries) while the caller context is active. Caller cancellation or deadline expiry stops retries.
 
