@@ -2,7 +2,9 @@
 
 ## Unreleased
 
-- Preserve existing API pages when Notion truncates a collection query, and warn that sync received partial results.
+- Update CrawlKit to 0.19.0, SQLite to 1.63.0, setup-go to 7.1.0, CodeQL to 4.39.4, and the TruffleHog action and scanner to 3.100.1 while preserving the Go 1.27.1 minimum and SQLite-compatible libc pin. Thanks @dependabot! #249 #250 #251 #253 #254
+
+- Preserve existing API pages when Notion truncates a collection query, and warn that sync received partial results. Thanks @git-jxj! #252
 
 - Refresh CrawlKit, terminal rendering, Go support libraries, Release Drafter, and both the TruffleHog action and scanner while preserving the Go 1.27.1 minimum and SQLite-compatible libc pin. Thanks @dependabot! #244 #245
 
