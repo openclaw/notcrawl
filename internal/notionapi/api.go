@@ -288,6 +288,11 @@ func (c Client) ingestPage(ctx context.Context, st *store.Store, page obj, opts 
 			}
 		}
 	}
+	// After an endpoint-level comment denial this run makes no further comment
+	// calls and spends no comment budget.
+	if c.commentsEndpointDenied != nil && *c.commentsEndpointDenied {
+		opts.FetchComments = false
+	}
 	if c.Incremental && (opts.FetchBlocks || opts.FetchComments) {
 		unchanged, err := unchangedPageContentComplete(ctx, st, p)
 		if err != nil {
@@ -347,9 +352,6 @@ func (c Client) ingestPage(ctx context.Context, st *store.Store, page obj, opts 
 			return 0, 0, nil, err
 		}
 		warnings = append(warnings, blockWarnings...)
-	}
-	if c.commentsEndpointDenied != nil && *c.commentsEndpointDenied {
-		opts.FetchComments = false
 	}
 	if opts.FetchComments {
 		if err := st.ClearSyncState(ctx, SourceName, "page_comments", p.ID); err != nil {

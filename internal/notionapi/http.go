@@ -250,6 +250,13 @@ func isIgnoredCommentError(err error) bool {
 	return isRestrictedResourceError(err)
 }
 
+// isCommentEndpointDenied reports Notion's endpoint-level comment denial,
+// returned for every page when the integration lacks the comments capability.
+func isCommentEndpointDenied(err error) bool {
+	apiErr, ok := err.(notionAPIError)
+	return ok && isRestrictedResourceError(err) && apiErr.Message == "Insufficient permissions for this endpoint."
+}
+
 func isRestrictedResourceError(err error) bool {
 	apiErr, ok := err.(notionAPIError)
 	return ok && apiErr.StatusCode == http.StatusForbidden && apiErr.Code == "restricted_resource"

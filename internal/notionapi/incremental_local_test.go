@@ -123,6 +123,10 @@ func TestEndpointCommentPermissionDenialAvoidsRepeatedCalls(t *testing.T) {
 		if err != nil || done {
 			t.Fatal("denied comments marked complete")
 		}
+		backoff, err := st.HasSyncState(ctx, SourceName, "page_comments_unavailable", id)
+		if err != nil || backoff {
+			t.Fatal("endpoint denial persisted a daily page backoff")
+		}
 	}
 	if requests != 1 || !denied {
 		t.Fatalf("requests=%d denied=%v", requests, denied)
