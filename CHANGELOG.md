@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Make official API sync incremental: pages whose `last_edited_time` is unchanged keep their stored block trees (`--full` refetches), comments on unchanged pages are rechecked daily within a 400-page budget per run, and an endpoint-level comment permission denial stops repeated calls for the rest of the run. `sync --json` reports per-source health, including pending and unavailable comments.
+- Make official API sync incremental: pages whose `last_edited_time` is unchanged keep their stored block trees (`--full` refetches). The block completion marker now records the page revision it fetched, and markers written by earlier releases are not trusted, so the first sync after upgrading refetches each API page once. Comments on unchanged pages are rechecked daily within a 400-page budget per run, and an endpoint-level comment permission denial stops repeated calls for the rest of the run. `sync --json` reports per-source health, including pending and unavailable comments.
 
 - Open the archive read-only for `search`, `export-md`, and status reads, reject stray arguments on no-argument commands, and answer `--help` before loading config. An explicit `sync --source desktop` now fails on a missing `notion.db` instead of reporting an empty workspace; the default sync skips it with a notice.
 

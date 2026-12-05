@@ -12,7 +12,23 @@ import (
 	"github.com/openclaw/notcrawl/internal/store"
 )
 
-func (c Client) walkBlocks(ctx context.Context, st *store.Store, pageID, parentID, spaceID string) (int, []string, error) {
+// pageBlocksMarker is the page_blocks cursor written after a complete block
+// walk. It names the page revision (last_edited_time) that the walk fetched, so
+// incremental sync can reuse a stored tree only for that exact revision.
+// Archives written before this marker was versioned store "complete", which
+// names no revision and is never trusted for reuse. Readers that only need to
+// know that a complete walk happened keep checking for the marker's presence.
+func pageBlocksMarker(lastEditedMS int64) string {
+	if lastEditedMS <= 0 {
+		return "rev:unknown"
+	}
+	return "rev:" + time.UnixMilli(lastEditedMS).UTC().Format(time.RFC3339Nano)
+}
+
+// walkBlocks fetches the block tree of pageID. revision is the page's
+// last_edited_time as enumerated for this fetch; a complete walk records it in
+// the page_blocks marker.
+func (c Client) walkBlocks(ctx context.Context, st *store.Store, pageID, parentID, spaceID string, revision int64) (int, []string, error) {
 	syncedAt, err := st.NextSourceSyncAt(ctx, "block", SourceName)
 	if err != nil {
 		return 0, nil, err
@@ -30,7 +46,7 @@ func (c Client) walkBlocks(ctx context.Context, st *store.Store, pageID, parentI
 			if _, err := st.RetireSourcePageBlocksNotSyncedAt(ctx, SourceName, pageID, syncedAt); err != nil {
 				return err
 			}
-			return st.SetSyncState(ctx, SourceName, "page_blocks", pageID, "complete")
+			return st.SetSyncState(ctx, SourceName, "page_blocks", pageID, pageBlocksMarker(revision))
 		}); err != nil {
 			return count, warnings, err
 		}

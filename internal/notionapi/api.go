@@ -342,7 +342,7 @@ func (c Client) ingestPage(ctx context.Context, st *store.Store, page obj, opts 
 	var blocks, comments int
 	var blockWarnings []string
 	if opts.FetchBlocks {
-		blocks, blockWarnings, err = c.walkBlocks(ctx, st, p.ID, p.ID, p.SpaceID)
+		blocks, blockWarnings, err = c.walkBlocks(ctx, st, p.ID, p.ID, p.SpaceID, p.LastEditedTime)
 		if err != nil {
 			return 0, 0, nil, err
 		}
@@ -363,10 +363,13 @@ func (c Client) ingestPage(ctx context.Context, st *store.Store, page obj, opts 
 	return blocks, comments, warnings, nil
 }
 
-// The API revision and completion marker must both match. A partial block walk
-// never earns this marker; unchanged metadata cannot hide unfinished content.
+// Stored blocks are reused only when the stored page revision equals the
+// incoming one and the completion marker names that same revision. A partial
+// block walk never earns the marker, and a legacy unversioned marker forces one
+// refetch: older collection-only refreshes could advance page metadata past the
+// revision whose blocks were stored.
 func unchangedPageContentComplete(ctx context.Context, st *store.Store, p store.Page) (bool, error) {
-	if !p.Alive || p.LastEditedTime == 0 {
+	if !p.Alive || p.LastEditedTime <= 0 {
 		return false, nil
 	}
 	old, ok, err := st.PageForSource(ctx, p.ID, SourceName)
@@ -376,5 +379,9 @@ func unchangedPageContentComplete(ctx context.Context, st *store.Store, p store.
 	if !ok || !old.Alive || old.LastEditedTime != p.LastEditedTime {
 		return false, nil
 	}
-	return st.HasSyncState(ctx, SourceName, "page_blocks", p.ID)
+	marker, ok, err := st.SyncStateCursor(ctx, SourceName, "page_blocks", p.ID)
+	if err != nil || !ok {
+		return false, err
+	}
+	return marker == pageBlocksMarker(p.LastEditedTime), nil
 }

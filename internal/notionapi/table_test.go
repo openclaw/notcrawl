@@ -33,7 +33,7 @@ func TestWalkBlocksIndexesSimpleTable(t *testing.T) {
 	if err := st.UpsertPage(ctx, store.Page{ID: "page", Title: "Table", Alive: true, Source: SourceName, SyncedAt: 1}); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := (Client{BaseURL: server.URL, HTTP: server.Client()}).walkBlocks(ctx, st, "page", "page", ""); err != nil {
+	if _, _, err := (Client{BaseURL: server.URL, HTTP: server.Client()}).walkBlocks(ctx, st, "page", "page", "", 0); err != nil {
 		t.Fatal(err)
 	}
 	blocks, err := st.PageBlocks(ctx, "page")

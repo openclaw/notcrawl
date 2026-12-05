@@ -84,7 +84,7 @@ func TestIncrementalBudgetDoesNotMarkDeferredCommentsComplete(t *testing.T) {
 	if err := st.UpsertPage(ctx, p); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.SetSyncState(ctx, SourceName, "page_blocks", p.ID, "complete"); err != nil {
+	if err := st.SetSyncState(ctx, SourceName, "page_blocks", p.ID, pageBlocksMarker(p.LastEditedTime)); err != nil {
 		t.Fatal(err)
 	}
 	budget := 0
