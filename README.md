@@ -36,6 +36,8 @@ The sync reads a snapshot of Notion's local cache. Search uses the SQLite FTS5 i
 
 Run `notcrawl doctor` if the desktop cache is not found.
 
+An explicit `sync --source desktop` (or `tap`) fails when `notion.db` is missing, so a wrong path no longer looks like an empty workspace. The default all-source `sync` prints a notice and continues with the other enabled sources.
+
 ## Choose a source
 
 | Source | Use it for | Setup |
@@ -60,6 +62,8 @@ notcrawl sync --source api --verbose
 Verbose diagnostics go to stderr and report source phases, elapsed time, and counts. Official API sync also reports request attempts, endpoint classes, numeric HTTP statuses, and retry delays. No credentials, headers, request/response bodies, raw URLs, cursors, page identifiers, or upstream error text are logged. Warnings become counts and failures use a fixed message in verbose mode. Normal stdout is unchanged and may still contain local paths; without `--verbose`, the existing progress, warnings, and errors are unchanged. Desktop and MCP sync report source phases and counts, not per-request API traces.
 
 Official API requests have a 60-second timeout. Read-only requests retry transient failures, including request timeouts, up to four total attempts while the sync context remains active. Canceling the sync or reaching its caller deadline stops retries.
+
+API sync is incremental by default. A page whose `last_edited_time` matches its last complete block sync keeps its stored block tree instead of being refetched; pass `--full` to refetch everything. Comments on unchanged pages are rechecked at most once a day, capped at 400 pages per run, so a large backlog drains over a day of hourly runs. Pages whose comments return a permission error are retried daily and are never counted as complete. When the integration lacks the comments capability altogether, the first endpoint-level 403 stops comment requests for the rest of that run instead of repeating the same denied call for every page. Add `--json` to print one line of source health per source, including pending and unavailable comment counts.
 
 When Notion marks a collection query incomplete, such as when a data source
 query hits Notion's 10,000-row limit, sync warns about the partial results,

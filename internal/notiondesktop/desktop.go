@@ -3,6 +3,7 @@ package notiondesktop
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -20,6 +21,9 @@ const (
 	SourceName               = "desktop"
 	desktopSnapshotRetention = 2
 )
+
+// ErrUnavailable reports that the configured notion.db does not exist.
+var ErrUnavailable = errors.New("desktop source unavailable")
 
 type Source struct {
 	Path      string
@@ -64,7 +68,7 @@ func Ingest(ctx context.Context, st *store.Store, path, cacheDir string, spaceID
 		return Summary{Source: source}, err
 	}
 	if !source.Available {
-		return Summary{Source: source}, fmt.Errorf("desktop source unavailable: %s", path)
+		return Summary{Source: source}, fmt.Errorf("%w: %s", ErrUnavailable, path)
 	}
 	snapshot, err := snapshotDB(path, cacheDir)
 	if err != nil {

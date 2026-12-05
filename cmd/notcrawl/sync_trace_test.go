@@ -140,10 +140,10 @@ enabled = false
 		t.Fatal(err)
 	}
 	var stdout, stderr bytes.Buffer
-	if err := run(context.Background(), []string{"--config", configPath, "sync", "--verbose"}, &stdout, &stderr); err == nil {
-		t.Fatal("missing desktop source must fail")
+	if err := run(context.Background(), []string{"--config", configPath, "sync", "--verbose"}, &stdout, &stderr); err != nil {
+		t.Fatal(err)
 	}
-	for _, want := range []string{"phase=archive", "phase=desktop", "state=failed"} {
+	for _, want := range []string{"phase=archive", "phase=desktop", "pages=0", "blocks=0", "phase=sync state=finished"} {
 		if !strings.Contains(stderr.String(), want) {
 			t.Errorf("missing %q in source trace: %s", want, stderr.String())
 		}
