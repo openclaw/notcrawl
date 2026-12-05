@@ -121,7 +121,7 @@ func runSync(ctx context.Context, stdout, stderr io.Writer, cfg config.Config, a
 				writeSyncWarnings(stderr, s.Warnings)
 			}
 			if *jsonOutput {
-				if err := json.NewEncoder(stdout).Encode(map[string]any{"source": "api", "available": true, "pages": s.Pages, "blocks": s.Blocks, "databases": s.Databases, "database_rows": s.DatabaseRows, "comments": s.Comments, "warnings": len(s.Warnings), "comments_pending": s.CommentsPending, "comments_unavailable": s.CommentsUnavailable, "completed": time.Now().UTC().Format(time.RFC3339)}); err != nil {
+				if err := json.NewEncoder(stdout).Encode(map[string]any{"source": "api", "available": true, "pages": s.Pages, "blocks": s.Blocks, "databases": s.Databases, "database_rows": s.DatabaseRows, "comments": s.Comments, "warnings": len(s.Warnings), "comments_pending": s.CommentsPending, "comments_unavailable": s.CommentsUnavailable, "comment_access_denied": s.CommentAccessDenied, "completed": time.Now().UTC().Format(time.RFC3339)}); err != nil {
 					return err
 				}
 			} else {

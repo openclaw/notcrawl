@@ -106,3 +106,33 @@ func TestIncrementalBudgetDoesNotMarkDeferredCommentsComplete(t *testing.T) {
 		t.Fatal("deferred comments falsely complete")
 	}
 }
+
+func TestEndpointCommentPermissionDenialAvoidsRepeatedCalls(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	requests := 0
+	denied := false
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/comments" {
+			requests++
+			w.WriteHeader(403)
+			fmt.Fprint(w, `{"code":"restricted_resource","message":"Insufficient permissions for this endpoint."}`)
+			return
+		}
+		fmt.Fprint(w, `{"object":"list","results":[],"has_more":false}`)
+	}))
+	defer server.Close()
+	c := Client{BaseURL: server.URL, HTTP: server.Client(), Token: "fixture", commentsEndpointDenied: &denied}
+	for _, id := range []string{"a", "b"} {
+		if _, _, _, err := c.ingestPage(ctx, st, obj{"id": id}, ingestPageOptions{FetchComments: true}); err != nil {
+			t.Fatal(err)
+		}
+		done, err := st.HasSyncState(ctx, SourceName, "page_comments", id)
+		if err != nil || done {
+			t.Fatal("denied comments marked complete")
+		}
+	}
+	if requests != 1 || !denied {
+		t.Fatalf("requests=%d denied=%v", requests, denied)
+	}
+}

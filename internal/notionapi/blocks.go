@@ -178,6 +178,11 @@ func (c Client) ingestComments(ctx context.Context, st *store.Store, pageID, spa
 		var resp obj
 		if err := c.do(ctx, http.MethodGet, path, nil, &resp); err != nil {
 			if isIgnoredCommentError(err) {
+				// This precise error describes endpoint capability, not page sharing.
+				// Probe again next run; avoid hundreds of identical denied calls.
+				if apiErr, ok := err.(notionAPIError); ok && apiErr.StatusCode == http.StatusForbidden && apiErr.Message == "Insufficient permissions for this endpoint." && c.commentsEndpointDenied != nil {
+					*c.commentsEndpointDenied = true
+				}
 				return count, st.SetSyncState(ctx, SourceName, "page_comments_unavailable", pageID, time.Now().Format(time.RFC3339Nano))
 			}
 			return count, err

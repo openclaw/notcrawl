@@ -22,8 +22,9 @@ type Client struct {
 	HTTP    *http.Client
 	Trace   *slog.Logger
 	// Incremental retains complete block trees for unchanged API revisions.
-	Incremental   bool
-	commentBudget *int
+	Incremental            bool
+	commentBudget          *int
+	commentsEndpointDenied *bool
 }
 
 type Summary struct {
@@ -36,6 +37,7 @@ type Summary struct {
 	Warnings            []string
 	CommentsPending     int
 	CommentsUnavailable int
+	CommentAccessDenied bool
 }
 
 func (c Client) Sync(ctx context.Context, st *store.Store) (Summary, error) {
@@ -54,6 +56,8 @@ func (c Client) Sync(ctx context.Context, st *store.Store) (Summary, error) {
 	// this covers the initial backlog within 24 hourly runs without a full crawl.
 	budget := 400
 	c.commentBudget = &budget
+	endpointDenied := false
+	c.commentsEndpointDenied = &endpointDenied
 	seenPages := map[string]bool{}
 	complete := true
 	started := time.Now()
@@ -155,6 +159,7 @@ func (c Client) Sync(ctx context.Context, st *store.Store) (Summary, error) {
 	if err := st.DB().QueryRowContext(ctx, `select count(*) from sync_state where source='api' and entity_type='page_comments_unavailable'`).Scan(&s.CommentsUnavailable); err != nil {
 		return s, err
 	}
+	s.CommentAccessDenied = endpointDenied
 	return s, nil
 }
 
@@ -342,6 +347,9 @@ func (c Client) ingestPage(ctx context.Context, st *store.Store, page obj, opts 
 			return 0, 0, nil, err
 		}
 		warnings = append(warnings, blockWarnings...)
+	}
+	if c.commentsEndpointDenied != nil && *c.commentsEndpointDenied {
+		opts.FetchComments = false
 	}
 	if opts.FetchComments {
 		if err := st.ClearSyncState(ctx, SourceName, "page_comments", p.ID); err != nil {
