@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/openclaw/notcrawl/internal/store"
 )
@@ -119,6 +120,56 @@ func TestPageBlocksMarkerBindsReuseToFetchedRevision(t *testing.T) {
 				t.Fatalf("block text=%q, want %q", got, wantText)
 			}
 		})
+	}
+}
+
+func TestCompletedBlocksMarkerWaitsForTheRevisionToSettle(t *testing.T) {
+	edited := parseTimeMS(revisionA)
+	at := time.UnixMilli(edited)
+	settled := pageBlocksMarker(edited)
+	for _, tc := range []struct {
+		name    string
+		started time.Time
+		want    string
+	}{
+		{name: "same minute as the edit", started: at.Add(30 * time.Second), want: settled + ";unsettled"},
+		{name: "inside the skew margin", started: at.Add(revisionSettle - time.Second), want: settled + ";unsettled"},
+		{name: "after the revision settled", started: at.Add(revisionSettle), want: settled},
+	} {
+		if got := completedBlocksMarker(edited, tc.started); got != tc.want {
+			t.Fatalf("%s: marker=%q, want %q", tc.name, got, tc.want)
+		}
+	}
+	if got := completedBlocksMarker(0, time.Now()); got != "rev:unknown" {
+		t.Fatalf("unknown revision marker=%q", got)
+	}
+}
+
+// Notion reports last_edited_time to the minute, so a walk that starts within
+// the same minute as the edit cannot prove it saw the final content of that
+// minute. Such a page is refetched on the next incremental run.
+func TestFreshRevisionIsRefetchedUntilItSettles(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	t.Cleanup(func() { st.Close() })
+	text, fetches := "first body", 0
+	server := revisionBlockServer(t, &text, &fetches)
+	c := Client{BaseURL: server.URL, HTTP: server.Client(), Token: "fixture", Incremental: true}
+	fresh := time.Now().UTC().Truncate(time.Minute).Format(time.RFC3339)
+	page := obj{"id": "p", "last_edited_time": fresh, "parent": map[string]any{"type": "workspace"}}
+	if _, _, _, err := c.ingestPage(ctx, st, page, ingestPageOptions{FetchBlocks: true}); err != nil {
+		t.Fatal(err)
+	}
+	// The edit lands later in the same minute; last_edited_time does not move.
+	text = "same-minute edit"
+	if _, _, _, err := c.ingestPage(ctx, st, page, ingestPageOptions{FetchBlocks: true}); err != nil {
+		t.Fatal(err)
+	}
+	if fetches != 2 {
+		t.Fatalf("unsettled revision was reused: fetches=%d", fetches)
+	}
+	if got := storedBlockText(t, st); got != "same-minute edit" {
+		t.Fatalf("block text=%q", got)
 	}
 }
 
