@@ -18,7 +18,7 @@ func runSearch(ctx context.Context, stdout io.Writer, cfg config.Config, args []
 	if parsed.Limit <= 0 {
 		return fmt.Errorf("search --limit must be positive")
 	}
-	st, err := store.OpenReadOnly(cfg.DBPath)
+	st, err := store.Open(cfg.DBPath)
 	if err != nil {
 		return err
 	}
