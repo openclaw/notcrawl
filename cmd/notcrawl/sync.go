@@ -92,6 +92,11 @@ func runSync(ctx context.Context, stdout, stderr io.Writer, cfg config.Config, a
 				fmt.Fprintln(stderr, "desktop: notion.db not found, skipped")
 				completed++
 				trace.done("pages", 0, "blocks", 0, "collections", 0, "comments", 0)
+				if *jsonOutput {
+					if err := writeSourceHealth(stdout, map[string]any{"source": "desktop", "available": false, "skipped": true, "reason": "notion.db not found", "completed": time.Now().UTC().Format(time.RFC3339)}); err != nil {
+						return err
+					}
+				}
 				continue
 			}
 			if err != nil {
@@ -105,7 +110,7 @@ func runSync(ctx context.Context, stdout, stderr io.Writer, cfg config.Config, a
 				if err != nil {
 					return err
 				}
-				if err := json.NewEncoder(stdout).Encode(map[string]any{"source": "desktop", "available": s.Source.Available, "pages": s.Pages, "blocks": s.Blocks, "collections": s.Collections, "comments": s.Comments, "source_modified": info.ModTime().UTC().Format(time.RFC3339), "completed": time.Now().UTC().Format(time.RFC3339)}); err != nil {
+				if err := writeSourceHealth(stdout, map[string]any{"source": "desktop", "available": s.Source.Available, "pages": s.Pages, "blocks": s.Blocks, "collections": s.Collections, "comments": s.Comments, "source_modified": info.ModTime().UTC().Format(time.RFC3339), "completed": time.Now().UTC().Format(time.RFC3339)}); err != nil {
 					return err
 				}
 			} else {
@@ -130,7 +135,7 @@ func runSync(ctx context.Context, stdout, stderr io.Writer, cfg config.Config, a
 				writeSyncWarnings(stderr, s.Warnings)
 			}
 			if *jsonOutput {
-				if err := json.NewEncoder(stdout).Encode(map[string]any{"source": "api", "available": true, "pages": s.Pages, "blocks": s.Blocks, "databases": s.Databases, "database_rows": s.DatabaseRows, "comments": s.Comments, "warnings": len(s.Warnings), "comments_pending": s.CommentsPending, "comments_unavailable": s.CommentsUnavailable, "comment_access_denied": s.CommentAccessDenied, "completed": time.Now().UTC().Format(time.RFC3339)}); err != nil {
+				if err := writeSourceHealth(stdout, map[string]any{"source": "api", "available": true, "pages": s.Pages, "blocks": s.Blocks, "databases": s.Databases, "database_rows": s.DatabaseRows, "comments": s.Comments, "warnings": len(s.Warnings), "comments_pending": s.CommentsPending, "comments_unavailable": s.CommentsUnavailable, "comment_access_denied": s.CommentAccessDenied, "completed": time.Now().UTC().Format(time.RFC3339)}); err != nil {
 					return err
 				}
 			} else {
@@ -148,7 +153,13 @@ func runSync(ctx context.Context, stdout, stderr io.Writer, cfg config.Config, a
 			if !*verbose {
 				writeSyncWarnings(stderr, s.Warnings)
 			}
-			fmt.Fprintf(stdout, "notion-mcp: candidates=%d pages=%d empty=%d failed=%d\n", s.Candidates, s.Pages, s.EmptyPages, s.Failed)
+			if *jsonOutput {
+				if err := writeSourceHealth(stdout, map[string]any{"source": "notion-mcp", "available": true, "candidates": s.Candidates, "pages": s.Pages, "empty": s.EmptyPages, "failed": s.Failed, "warnings": len(s.Warnings), "completed": time.Now().UTC().Format(time.RFC3339)}); err != nil {
+					return err
+				}
+			} else {
+				fmt.Fprintf(stdout, "notion-mcp: candidates=%d pages=%d empty=%d failed=%d\n", s.Candidates, s.Pages, s.EmptyPages, s.Failed)
+			}
 		default:
 			return fmt.Errorf("unknown source %q", *source)
 		}
@@ -167,6 +178,12 @@ var newNotionMCPClient = func(cfg config.Config) notionmcp.Client {
 
 func syncNotionMCP(ctx context.Context, st *store.Store, cfg config.Config, opts notionmcp.SyncOptions) (notionmcp.Summary, error) {
 	return newNotionMCPClient(cfg).Sync(ctx, st, opts)
+}
+
+// writeSourceHealth prints one JSON line of source health. With --json every
+// stdout line of sync is one of these, whatever sources were selected.
+func writeSourceHealth(w io.Writer, health map[string]any) error {
+	return json.NewEncoder(w).Encode(health)
 }
 
 func writeSyncWarnings(w io.Writer, warnings []string) {
