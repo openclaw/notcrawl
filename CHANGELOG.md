@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Make official API sync incremental: pages whose `last_edited_time` is unchanged keep their stored block trees (`--full` refetches), comments on unchanged pages are rechecked daily within a 400-page budget per run, and an endpoint-level comment permission denial stops repeated calls for the rest of the run. `sync --json` reports per-source health, including pending and unavailable comments.
+
+- Open the archive read-only for `search`, `export-md`, and status reads, reject stray arguments on no-argument commands, and answer `--help` before loading config. An explicit `sync --source desktop` now fails on a missing `notion.db` instead of reporting an empty workspace; the default sync skips it with a notice.
+
 - Update CrawlKit to 0.19.0, SQLite to 1.63.0, setup-go to 7.1.0, CodeQL to 4.39.4, and the TruffleHog action and scanner to 3.100.1 while preserving the Go 1.27.1 minimum and SQLite-compatible libc pin. Thanks @dependabot! #249 #250 #251 #253 #254
 
 - Preserve existing API pages when Notion truncates a collection query, and warn that sync received partial results. Thanks @git-jxj! #252
