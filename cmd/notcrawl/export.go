@@ -36,7 +36,7 @@ func runExportMarkdown(ctx context.Context, stdout io.Writer, cfg config.Config)
 }
 
 func runDatabases(ctx context.Context, stdout io.Writer, cfg config.Config) error {
-	st, err := store.Open(cfg.DBPath)
+	st, err := store.OpenReadOnly(cfg.DBPath)
 	if err != nil {
 		return err
 	}

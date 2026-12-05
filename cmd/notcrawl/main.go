@@ -38,6 +38,17 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	}
 	cmd := rest[0]
 	cmdArgs := rest[1:]
+	// Help must return before config loading, release checks, or any archive access.
+	if hasHelpArg(cmdArgs) && cmd != "search" && cmd != "sql" && cmd != "tui" && cmd != "init" {
+		printHelp(stdout)
+		return nil
+	}
+	switch cmd {
+	case "version", "metadata", "report", "tap", "export-md", "databases":
+		if len(cmdArgs) != 0 {
+			return fmt.Errorf("%s takes no arguments", cmd)
+		}
+	}
 	if cmd == "version" {
 		fmt.Fprintln(stdout, version)
 		return nil
@@ -52,6 +63,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		if hasHelpArg(cmdArgs) {
 			printInitUsage(stdout)
 			return nil
+		}
+		if len(cmdArgs) != 0 {
+			return fmt.Errorf("init takes no arguments")
 		}
 		path, err := config.WriteStarter(global.Config)
 		if err != nil {

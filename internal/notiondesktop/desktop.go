@@ -43,7 +43,10 @@ type Summary struct {
 func Inspect(path string) (Source, error) {
 	info, err := os.Stat(path)
 	if err != nil {
-		return Source{Path: path, Available: false}, nil
+		if os.IsNotExist(err) {
+			return Source{Path: path, Available: false}, nil
+		}
+		return Source{Path: path, Available: false}, err
 	}
 	if info.IsDir() {
 		return Source{Path: path, Available: false}, fmt.Errorf("desktop path is a directory, expected notion.db: %s", path)
@@ -57,8 +60,11 @@ func Ingest(ctx context.Context, st *store.Store, path, cacheDir string, spaceID
 		scope[normalizeSpaceID(id)] = true
 	}
 	source, err := Inspect(path)
-	if err != nil || !source.Available {
+	if err != nil {
 		return Summary{Source: source}, err
+	}
+	if !source.Available {
+		return Summary{Source: source}, fmt.Errorf("desktop source unavailable: %s", path)
 	}
 	snapshot, err := snapshotDB(path, cacheDir)
 	if err != nil {
