@@ -189,14 +189,14 @@ func fileExists(path string) bool {
 }
 
 func runReport(ctx context.Context, stdout io.Writer, cfg config.Config) error {
-	st, err := store.Open(cfg.DBPath)
+	st, err := openArchiveForRead(cfg.DBPath, "report")
 	if err != nil {
 		return err
 	}
 	defer st.Close()
 	activity, err := report.Build(ctx, st, report.Options{})
 	if err != nil {
-		return err
+		return archiveReadError("report", err)
 	}
 	b, err := json.MarshalIndent(activity, "", "  ")
 	if err != nil {
@@ -211,6 +211,9 @@ func runMaintain(ctx context.Context, stdout io.Writer, cfg config.Config, args 
 	vacuum := fs.Bool("vacuum", false, "run VACUUM after rebuilding and optimizing indexes")
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+	if fs.NArg() != 0 {
+		return fmt.Errorf("maintain takes flags only")
 	}
 	st, err := store.Open(cfg.DBPath)
 	if err != nil {

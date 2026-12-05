@@ -38,7 +38,7 @@ func TestAPIPagination(t *testing.T) {
 			return c.queryCollection(ctx, st, "database", &collectionDiscovery{seenPages: map[string]bool{}})
 		}},
 		{"blocks", "/blocks/page/children", "2026-03-11", func(ctx context.Context, c Client, st *store.Store) (int, error) {
-			count, _, err := c.walkBlocks(ctx, st, "page", "page", "space")
+			count, _, err := c.walkBlocks(ctx, st, "page", "page", "space", 0)
 			return count, err
 		}},
 		{"comments", "/comments", "2026-03-11", func(ctx context.Context, c Client, st *store.Store) (int, error) {
@@ -183,7 +183,7 @@ func TestBlockPaginationCursorsAreScopedToEachParent(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	count, _, err := (Client{BaseURL: server.URL, Token: "test-token", HTTP: server.Client()}).walkBlocks(context.Background(), st, "page", "page", "space")
+	count, _, err := (Client{BaseURL: server.URL, Token: "test-token", HTTP: server.Client()}).walkBlocks(context.Background(), st, "page", "page", "space", 0)
 	if err != nil || count != 6 || total.Load() != 6 {
 		t.Fatalf("nested pagination: count=%d calls=%d error=%v", count, total.Load(), err)
 	}

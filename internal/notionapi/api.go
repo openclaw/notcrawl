@@ -21,16 +21,23 @@ type Client struct {
 	Token   string
 	HTTP    *http.Client
 	Trace   *slog.Logger
+	// Incremental retains complete block trees for unchanged API revisions.
+	Incremental            bool
+	commentBudget          *int
+	commentsEndpointDenied *bool
 }
 
 type Summary struct {
-	Users        int
-	Pages        int
-	Blocks       int
-	Comments     int
-	Databases    int
-	DatabaseRows int
-	Warnings     []string
+	Users               int
+	Pages               int
+	Blocks              int
+	Comments            int
+	Databases           int
+	DatabaseRows        int
+	Warnings            []string
+	CommentsPending     int
+	CommentsUnavailable int
+	CommentAccessDenied bool
 }
 
 func (c Client) Sync(ctx context.Context, st *store.Store) (Summary, error) {
@@ -45,6 +52,12 @@ func (c Client) Sync(ctx context.Context, st *store.Store) (Summary, error) {
 	}
 	c.HTTP = httpClientOrDefault(c.HTTP)
 	var s Summary
+	// At most 400 unchanged-page comment checks per run. At current archive size
+	// this covers the initial backlog within 24 hourly runs without a full crawl.
+	budget := 400
+	c.commentBudget = &budget
+	endpointDenied := false
+	c.commentsEndpointDenied = &endpointDenied
 	seenPages := map[string]bool{}
 	complete := true
 	started := time.Now()
@@ -137,6 +150,16 @@ func (c Client) Sync(ctx context.Context, st *store.Store) (Summary, error) {
 	}); err != nil {
 		return s, err
 	}
+	if err := st.DB().QueryRowContext(ctx, `select count(*) from record_sources p
+		where p.record_table='page' and p.source='api' and p.alive=1 and not exists (
+		select 1 from sync_state s where s.source='api' and s.entity_type='page_comments'
+		and s.entity_id=p.record_id and s.synced_at > ?)`, time.Now().Add(-24*time.Hour).UnixMilli()).Scan(&s.CommentsPending); err != nil {
+		return s, err
+	}
+	if err := st.DB().QueryRowContext(ctx, `select count(*) from sync_state where source='api' and entity_type='page_comments_unavailable'`).Scan(&s.CommentsUnavailable); err != nil {
+		return s, err
+	}
+	s.CommentAccessDenied = endpointDenied
 	return s, nil
 }
 
@@ -252,6 +275,51 @@ func (c Client) ingestPage(ctx context.Context, st *store.Store, page obj, opts 
 	if p.Title == "" {
 		p.Title = "Untitled"
 	}
+	// A collection-only metadata refresh must not make an old block tree look
+	// current on the next incremental workspace sync.
+	if !opts.FetchBlocks {
+		old, ok, err := st.PageForSource(ctx, p.ID, SourceName)
+		if err != nil {
+			return 0, 0, nil, err
+		}
+		if ok && old.LastEditedTime != p.LastEditedTime {
+			if err := st.ClearSyncState(ctx, SourceName, "page_blocks", p.ID); err != nil {
+				return 0, 0, nil, err
+			}
+		}
+	}
+	// After an endpoint-level comment denial this run makes no further comment
+	// calls and spends no comment budget.
+	if c.commentsEndpointDenied != nil && *c.commentsEndpointDenied {
+		opts.FetchComments = false
+	}
+	if c.Incremental && (opts.FetchBlocks || opts.FetchComments) {
+		unchanged, err := unchangedPageContentComplete(ctx, st, p)
+		if err != nil {
+			return 0, 0, nil, err
+		}
+		if unchanged {
+			opts.FetchBlocks = false
+			if opts.FetchComments {
+				cursor, _, err := st.SyncStateCursor(ctx, SourceName, "page_comments", p.ID)
+				if err != nil {
+					return 0, 0, nil, err
+				}
+				last, _ := time.Parse(time.RFC3339Nano, cursor)
+				// Denied sources are retried daily but are never called complete.
+				denied, _, err := st.SyncStateCursor(ctx, SourceName, "page_comments_unavailable", p.ID)
+				if err != nil {
+					return 0, 0, nil, err
+				}
+				deniedAt, _ := time.Parse(time.RFC3339Nano, denied)
+				due := time.Since(last) >= 24*time.Hour && time.Since(deniedAt) >= 24*time.Hour
+				opts.FetchComments = due && (c.commentBudget == nil || *c.commentBudget > 0)
+				if opts.FetchComments && c.commentBudget != nil {
+					*c.commentBudget--
+				}
+			}
+		}
+	}
 	if err := writePageBatch(ctx, st, func() error {
 		if opts.FetchBlocks {
 			if err := st.ClearSyncState(ctx, SourceName, "page_blocks", p.ID); err != nil {
@@ -279,17 +347,43 @@ func (c Client) ingestPage(ctx context.Context, st *store.Store, page obj, opts 
 	var blocks, comments int
 	var blockWarnings []string
 	if opts.FetchBlocks {
-		blocks, blockWarnings, err = c.walkBlocks(ctx, st, p.ID, p.ID, p.SpaceID)
+		blocks, blockWarnings, err = c.walkBlocks(ctx, st, p.ID, p.ID, p.SpaceID, p.LastEditedTime)
 		if err != nil {
 			return 0, 0, nil, err
 		}
 		warnings = append(warnings, blockWarnings...)
 	}
 	if opts.FetchComments {
+		if err := st.ClearSyncState(ctx, SourceName, "page_comments", p.ID); err != nil {
+			return 0, 0, warnings, err
+		}
 		comments, err = c.ingestComments(ctx, st, p.ID, p.SpaceID)
 		if err != nil {
 			return 0, 0, warnings, err
 		}
 	}
 	return blocks, comments, warnings, nil
+}
+
+// Stored blocks are reused only when the stored page revision equals the
+// incoming one and the completion marker names that same revision. A partial
+// block walk never earns the marker, and a legacy unversioned marker forces one
+// refetch: older collection-only refreshes could advance page metadata past the
+// revision whose blocks were stored.
+func unchangedPageContentComplete(ctx context.Context, st *store.Store, p store.Page) (bool, error) {
+	if !p.Alive || p.LastEditedTime <= 0 {
+		return false, nil
+	}
+	old, ok, err := st.PageForSource(ctx, p.ID, SourceName)
+	if err != nil {
+		return false, err
+	}
+	if !ok || !old.Alive || old.LastEditedTime != p.LastEditedTime {
+		return false, nil
+	}
+	marker, ok, err := st.SyncStateCursor(ctx, SourceName, "page_blocks", p.ID)
+	if err != nil || !ok {
+		return false, err
+	}
+	return marker == pageBlocksMarker(p.LastEditedTime), nil
 }

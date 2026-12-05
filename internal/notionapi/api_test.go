@@ -492,7 +492,7 @@ func TestWalkBlocksDoesNotRetirePreviousBlocksOnPartialWalk(t *testing.T) {
 	ctx := context.Background()
 
 	syncNumber = 1
-	if _, _, err := client.walkBlocks(ctx, st, "page1", "page1", "space1"); err != nil {
+	if _, _, err := client.walkBlocks(ctx, st, "page1", "page1", "space1", 0); err != nil {
 		t.Fatalf("first sync: %v", err)
 	}
 	blocks, err := st.PageBlocks(ctx, "page1")
@@ -506,7 +506,7 @@ func TestWalkBlocksDoesNotRetirePreviousBlocksOnPartialWalk(t *testing.T) {
 	// Simulate the page later gaining an unsupported block, which makes the
 	// whole children batch 400 on the second sync.
 	syncNumber = 2
-	_, warnings, err := client.walkBlocks(ctx, st, "page1", "page1", "space1")
+	_, warnings, err := client.walkBlocks(ctx, st, "page1", "page1", "space1", 0)
 	if err != nil {
 		t.Fatalf("second sync: %v", err)
 	}
@@ -556,7 +556,7 @@ func TestWalkBlocksSkipsSyncedBlockCopyChildren(t *testing.T) {
 	st := openTestStore(t)
 	defer st.Close()
 
-	count, _, err := (Client{BaseURL: server.URL, Version: "2026-03-11", Token: "secret", HTTP: http.DefaultClient}).walkBlocks(context.Background(), st, "page1", "page1", "space1")
+	count, _, err := (Client{BaseURL: server.URL, Version: "2026-03-11", Token: "secret", HTTP: http.DefaultClient}).walkBlocks(context.Background(), st, "page1", "page1", "space1", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -596,7 +596,7 @@ func TestWalkBlocksSkipsUnsupportedBlockChildren(t *testing.T) {
 	st := openTestStore(t)
 	defer st.Close()
 
-	count, warnings, err := (Client{BaseURL: server.URL, Version: "2026-03-11", Token: "secret", HTTP: http.DefaultClient}).walkBlocks(context.Background(), st, "page1", "page1", "space1")
+	count, warnings, err := (Client{BaseURL: server.URL, Version: "2026-03-11", Token: "secret", HTTP: http.DefaultClient}).walkBlocks(context.Background(), st, "page1", "page1", "space1", 0)
 	if err != nil {
 		t.Fatalf("expected unsupported block children to be skipped, not fatal: %v", err)
 	}
@@ -691,7 +691,7 @@ func TestWalkBlocksRetiresMissingAPIBlocksAfterSuccessfulWalk(t *testing.T) {
 	st := openTestStore(t)
 	defer st.Close()
 	client := Client{BaseURL: server.URL, Version: "2026-03-11", Token: "secret", HTTP: http.DefaultClient}
-	if _, _, err := client.walkBlocks(ctx, st, "page1", "page1", "space1"); err != nil {
+	if _, _, err := client.walkBlocks(ctx, st, "page1", "page1", "space1", 0); err != nil {
 		t.Fatal(err)
 	}
 	blocks, err := st.PageBlocks(ctx, "page1")
@@ -703,7 +703,7 @@ func TestWalkBlocksRetiresMissingAPIBlocksAfterSuccessfulWalk(t *testing.T) {
 	}
 
 	includeBlock = false
-	if _, _, err := client.walkBlocks(ctx, st, "page1", "page1", "space1"); err != nil {
+	if _, _, err := client.walkBlocks(ctx, st, "page1", "page1", "space1", 0); err != nil {
 		t.Fatal(err)
 	}
 	blocks, err = st.PageBlocks(ctx, "page1")
@@ -760,7 +760,7 @@ func TestWalkBlocksFetchesOriginalSyncedBlockChildren(t *testing.T) {
 	st := openTestStore(t)
 	defer st.Close()
 
-	count, _, err := (Client{BaseURL: server.URL, Version: "2026-03-11", Token: "secret", HTTP: http.DefaultClient}).walkBlocks(context.Background(), st, "page1", "page1", "space1")
+	count, _, err := (Client{BaseURL: server.URL, Version: "2026-03-11", Token: "secret", HTTP: http.DefaultClient}).walkBlocks(context.Background(), st, "page1", "page1", "space1", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1088,7 +1088,7 @@ func TestWalkBlocksPreservesCodeBlockWhitespace(t *testing.T) {
 	defer st.Close()
 	client := Client{BaseURL: server.URL, Version: "2026-03-11", Token: "secret", HTTP: http.DefaultClient}
 	ctx := context.Background()
-	if _, _, err := client.walkBlocks(ctx, st, "page1", "page1", "space1"); err != nil {
+	if _, _, err := client.walkBlocks(ctx, st, "page1", "page1", "space1", 0); err != nil {
 		t.Fatal(err)
 	}
 	blocks, err := st.PageBlocks(ctx, "page1")

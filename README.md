@@ -36,6 +36,8 @@ The sync reads a snapshot of Notion's local cache. Search uses the SQLite FTS5 i
 
 Run `notcrawl doctor` if the desktop cache is not found.
 
+An explicit `sync --source desktop` (or `tap`) fails when `notion.db` is missing and points you to `notcrawl doctor`, so a wrong path no longer looks like an empty workspace. The default all-source `sync` prints a notice and continues with the other enabled sources.
+
 ## Choose a source
 
 | Source | Use it for | Setup |
@@ -60,6 +62,8 @@ notcrawl sync --source api --verbose
 Verbose diagnostics go to stderr and report source phases, elapsed time, and counts. Official API sync also reports request attempts, endpoint classes, numeric HTTP statuses, and retry delays. No credentials, headers, request/response bodies, raw URLs, cursors, page identifiers, or upstream error text are logged. Warnings become counts and failures use a fixed message in verbose mode. Normal stdout is unchanged and may still contain local paths; without `--verbose`, the existing progress, warnings, and errors are unchanged. Desktop and MCP sync report source phases and counts, not per-request API traces.
 
 Official API requests have a 60-second timeout. Read-only requests retry transient failures, including request timeouts, up to four total attempts while the sync context remains active. Canceling the sync or reaching its caller deadline stops retries.
+
+API sync is incremental by default. A page whose `last_edited_time` matches the revision recorded by its last complete block sync keeps its stored block tree instead of being refetched; pass `--full` to refetch everything. Archives written by earlier releases have no recorded revision, so the first sync after upgrading refetches each API page once. Notion reports `last_edited_time` to the minute, so a page whose block sync started within two minutes of its last edit is fetched once more on the next run; an edit later in that same minute cannot hide behind an unchanged revision. Comments on unchanged pages are rechecked at most once a day, capped at 400 pages per run, so a large backlog drains over a day of hourly runs. Pages whose own comments are denied or missing are retried daily and are never counted as complete. When the integration lacks the comments capability altogether, the first endpoint-level 403 stops comment requests for the rest of that run instead of repeating the same denied call for every page; nothing is recorded per page, so the next run checks again. Add `--json` to print one JSON line of source health per selected source, including pending and unavailable comment counts and a Desktop source the default sync skipped; with `--json` every stdout line is JSON.
 
 When Notion marks a collection query incomplete, such as when a data source
 query hits Notion's 10,000-row limit, sync warns about the partial results,
@@ -122,6 +126,8 @@ The main commands are:
 Run `notcrawl --help` for the full command summary.
 
 `sql` accepts one SELECT, WITH, or PRAGMA statement and opens the archive read-only. Leading comments, multiline queries, and quoted punctuation are supported. It never creates or migrates the archive; run `sync` first to prepare a new archive or upgrade an older schema.
+
+`export-md`, `report`, and `databases` also open the archive read-only, so they can run while a sync is writing. Like `sql`, they never create or migrate the archive and ask you to run `sync` first when it is missing or lacks the tables and columns they read.
 
 ## Share an archive
 

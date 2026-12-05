@@ -6,12 +6,48 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/openclaw/notcrawl/internal/notiontext"
 	"github.com/openclaw/notcrawl/internal/store"
 )
 
-func (c Client) walkBlocks(ctx context.Context, st *store.Store, pageID, parentID, spaceID string) (int, []string, error) {
+// pageBlocksMarker is the page_blocks cursor written after a complete block
+// walk. It names the page revision (last_edited_time) that the walk fetched, so
+// incremental sync can reuse a stored tree only for that exact revision.
+// Archives written before this marker was versioned store "complete", which
+// names no revision and is never trusted for reuse. Readers that only need to
+// know that a complete walk happened keep checking for the marker's presence.
+func pageBlocksMarker(lastEditedMS int64) string {
+	if lastEditedMS <= 0 {
+		return "rev:unknown"
+	}
+	return "rev:" + time.UnixMilli(lastEditedMS).UTC().Format(time.RFC3339Nano)
+}
+
+// revisionSettle is how long after a page's last_edited_time a block walk has to
+// start before its marker may be reused. Notion reports last_edited_time to the
+// minute, so an edit made later in that same minute leaves the revision
+// unchanged; the second minute absorbs clock skew between Notion and this host.
+const revisionSettle = 2 * time.Minute
+
+// completedBlocksMarker is the marker for a complete walk that started at
+// startedAt. A walk that began before its revision settled still proves the
+// tree is complete, but the marker is flagged unsettled so incremental sync
+// fetches the page once more instead of reusing it.
+func completedBlocksMarker(lastEditedMS int64, startedAt time.Time) string {
+	marker := pageBlocksMarker(lastEditedMS)
+	if lastEditedMS > 0 && startedAt.Before(time.UnixMilli(lastEditedMS).Add(revisionSettle)) {
+		return marker + ";unsettled"
+	}
+	return marker
+}
+
+// walkBlocks fetches the block tree of pageID. revision is the page's
+// last_edited_time as enumerated for this fetch; a complete walk records it in
+// the page_blocks marker.
+func (c Client) walkBlocks(ctx context.Context, st *store.Store, pageID, parentID, spaceID string, revision int64) (int, []string, error) {
+	startedAt := time.Now()
 	syncedAt, err := st.NextSourceSyncAt(ctx, "block", SourceName)
 	if err != nil {
 		return 0, nil, err
@@ -29,7 +65,7 @@ func (c Client) walkBlocks(ctx context.Context, st *store.Store, pageID, parentI
 			if _, err := st.RetireSourcePageBlocksNotSyncedAt(ctx, SourceName, pageID, syncedAt); err != nil {
 				return err
 			}
-			return st.SetSyncState(ctx, SourceName, "page_blocks", pageID, "complete")
+			return st.SetSyncState(ctx, SourceName, "page_blocks", pageID, completedBlocksMarker(revision, startedAt))
 		}); err != nil {
 			return count, warnings, err
 		}
@@ -176,8 +212,18 @@ func (c Client) ingestComments(ctx context.Context, st *store.Store, pageID, spa
 		}
 		var resp obj
 		if err := c.do(ctx, http.MethodGet, path, nil, &resp); err != nil {
-			if isIgnoredCommentError(err) {
+			if isCommentEndpointDenied(err) {
+				// Endpoint capability, not page sharing: stop comment calls for the
+				// rest of this run only. Nothing is persisted, so the next run probes
+				// again and a restored capability takes effect immediately.
+				if c.commentsEndpointDenied != nil {
+					*c.commentsEndpointDenied = true
+				}
 				return count, nil
+			}
+			if isIgnoredCommentError(err) {
+				// A page-level denial or missing page is retried daily.
+				return count, st.SetSyncState(ctx, SourceName, "page_comments_unavailable", pageID, time.Now().Format(time.RFC3339Nano))
 			}
 			return count, err
 		}
@@ -211,7 +257,10 @@ func (c Client) ingestComments(ctx context.Context, st *store.Store, pageID, spa
 			return count, err
 		}
 		if !more {
-			return count, nil
+			if err := st.ClearSyncState(ctx, SourceName, "page_comments_unavailable", pageID); err != nil {
+				return count, err
+			}
+			return count, st.SetSyncState(ctx, SourceName, "page_comments", pageID, time.Now().Format(time.RFC3339Nano))
 		}
 		cursor = next
 	}
