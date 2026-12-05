@@ -6,24 +6,14 @@ import (
 	"github.com/openclaw/notcrawl/internal/store"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"testing"
 	"time"
 )
 
-func openTestStore(t *testing.T) *store.Store {
-	t.Helper()
-	s, err := store.Open(filepath.Join(t.TempDir(), "archive.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { s.Close() })
-	return s
-}
-
 func TestIncrementalCommentsRetryAndIndependentExpiry(t *testing.T) {
 	ctx := context.Background()
 	st := openTestStore(t)
+	t.Cleanup(func() { st.Close() })
 	blocks, comments := 0, 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -88,6 +78,7 @@ func TestIncrementalCommentsRetryAndIndependentExpiry(t *testing.T) {
 
 func TestIncrementalBudgetDoesNotMarkDeferredCommentsComplete(t *testing.T) {
 	st := openTestStore(t)
+	t.Cleanup(func() { st.Close() })
 	ctx := context.Background()
 	p := store.Page{ID: "p", Alive: true, Source: SourceName, LastEditedTime: parseTimeMS("2026-01-01T00:00:00Z"), SyncedAt: store.NowMS()}
 	if err := st.UpsertPage(ctx, p); err != nil {
@@ -110,6 +101,7 @@ func TestIncrementalBudgetDoesNotMarkDeferredCommentsComplete(t *testing.T) {
 func TestEndpointCommentPermissionDenialAvoidsRepeatedCalls(t *testing.T) {
 	ctx := context.Background()
 	st := openTestStore(t)
+	t.Cleanup(func() { st.Close() })
 	requests := 0
 	denied := false
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

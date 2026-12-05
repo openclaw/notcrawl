@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -85,6 +86,14 @@ func runSync(ctx context.Context, stdout, stderr io.Writer, cfg config.Config, a
 		case "desktop":
 			trace.start("desktop")
 			s, err := notiondesktop.Ingest(ctx, st, cfg.Notion.Desktop.Path, cfg.CacheDir, cfg.Notion.Desktop.SpaceIDs)
+			if errors.Is(err, notiondesktop.ErrUnavailable) && *source == "all" {
+				// An explicit --source desktop fails loudly; the default all-source
+				// sync keeps working on machines without Notion Desktop.
+				fmt.Fprintln(stderr, "desktop: notion.db not found, skipped")
+				completed++
+				trace.done("pages", 0, "blocks", 0, "collections", 0, "comments", 0)
+				continue
+			}
 			if err != nil {
 				return err
 			}

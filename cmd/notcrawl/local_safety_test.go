@@ -3,8 +3,10 @@ package main
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -31,5 +33,31 @@ func TestHelpAndInvalidNoArgCommandsDoNotTouchMissingConfig(t *testing.T) {
 		if err := run(context.Background(), []string{cmd, "--unknown-fixture"}, &out, &out); err == nil {
 			t.Fatalf("%s ignored unknown flag", cmd)
 		}
+	}
+}
+
+func TestSyncDesktopUnavailableFailsOnlyWhenExplicit(t *testing.T) {
+	dir := t.TempDir()
+	configPath := filepath.Join(dir, "config.toml")
+	body := fmt.Sprintf("db_path = %q\n[notion.desktop]\nenabled = true\npath = %q\n[notion.api]\nenabled = false\n[notion.mcp]\nenabled = false\n",
+		filepath.Join(dir, "archive.db"), filepath.Join(dir, "missing", "notion.db"))
+	if err := os.WriteFile(configPath, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	err := run(context.Background(), []string{"--config", configPath, "sync", "--source", "desktop"}, &stdout, &stderr)
+	if err == nil || !strings.Contains(err.Error(), "desktop source unavailable") {
+		t.Fatalf("explicit desktop sync must fail on a missing notion.db, got %v", err)
+	}
+	stdout.Reset()
+	stderr.Reset()
+	if err := run(context.Background(), []string{"--config", configPath, "sync"}, &stdout, &stderr); err != nil {
+		t.Fatalf("default sync must skip a missing notion.db: %v", err)
+	}
+	if !strings.Contains(stderr.String(), "notion.db not found, skipped") {
+		t.Fatalf("missing skip notice: %s", stderr.String())
+	}
+	if strings.Contains(stderr.String(), dir) {
+		t.Fatalf("local path leaked: %s", stderr.String())
 	}
 }
