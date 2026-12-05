@@ -2,13 +2,17 @@
 
 ## Unreleased
 
-- Update CrawlKit to 0.19.0, SQLite to 1.63.0, setup-go to 7.1.0, CodeQL to 4.39.4, and the TruffleHog action and scanner to 3.100.1 while preserving the Go 1.27.1 minimum and SQLite-compatible libc pin. Thanks @dependabot! #249 #250 #251 #253 #254
+## 0.6.14 - 2026-12-05
+
+**Highlights:** Preserve archived pages when Notion returns partial query results and retain exact numeric values in exports.
 
 - Preserve existing API pages when Notion truncates a collection query, and warn that sync received partial results. Thanks @git-jxj! #252
 
-- Refresh CrawlKit, terminal rendering, Go support libraries, Release Drafter, and both the TruffleHog action and scanner while preserving the Go 1.27.1 minimum and SQLite-compatible libc pin. Thanks @dependabot! #244 #245
-
 - Preserve archived numeric property literals in Markdown, CSV, and TSV exports instead of rounding large integers and precise decimals through floating-point conversion.
+
+- Update CrawlKit to 0.19.0, SQLite to 1.63.0, setup-go to 7.1.0, CodeQL to 4.39.4, and the TruffleHog action and scanner to 3.100.1 while preserving the Go 1.27.1 minimum and SQLite-compatible libc pin. Thanks @dependabot! #249 #250 #251 #253 #254
+
+- Refresh CrawlKit, terminal rendering, Go support libraries, Release Drafter, and both the TruffleHog action and scanner while preserving the Go 1.27.1 minimum and SQLite-compatible libc pin. Thanks @dependabot! #244 #245
 
 ## 0.6.13 - 2026-11-15
 
