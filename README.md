@@ -127,6 +127,8 @@ Run `notcrawl --help` for the full command summary.
 
 `sql` accepts one SELECT, WITH, or PRAGMA statement and opens the archive read-only. Leading comments, multiline queries, and quoted punctuation are supported. It never creates or migrates the archive; run `sync` first to prepare a new archive or upgrade an older schema.
 
+`export-md`, `report`, and `databases` also open the archive read-only, so they can run while a sync is writing. Like `sql`, they never create or migrate the archive and ask you to run `sync` first when it is missing or lacks the tables and columns they read.
+
 ## Share an archive
 
 Git share mode publishes compressed JSONL table snapshots and normalized Markdown. Another machine can subscribe and search the archive without Notion credentials.

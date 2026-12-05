@@ -189,14 +189,14 @@ func fileExists(path string) bool {
 }
 
 func runReport(ctx context.Context, stdout io.Writer, cfg config.Config) error {
-	st, err := store.OpenReadOnly(cfg.DBPath)
+	st, err := openArchiveForRead(cfg.DBPath, "report")
 	if err != nil {
 		return err
 	}
 	defer st.Close()
 	activity, err := report.Build(ctx, st, report.Options{})
 	if err != nil {
-		return err
+		return archiveReadError("report", err)
 	}
 	b, err := json.MarshalIndent(activity, "", "  ")
 	if err != nil {
