@@ -99,6 +99,9 @@ func runSync(ctx context.Context, stdout, stderr io.Writer, cfg config.Config, a
 				}
 				continue
 			}
+			if errors.Is(err, notiondesktop.ErrUnavailable) {
+				return fmt.Errorf("%w (run notcrawl doctor if the desktop cache is not found)", err)
+			}
 			if err != nil {
 				return err
 			}

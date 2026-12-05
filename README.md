@@ -36,7 +36,7 @@ The sync reads a snapshot of Notion's local cache. Search uses the SQLite FTS5 i
 
 Run `notcrawl doctor` if the desktop cache is not found.
 
-An explicit `sync --source desktop` (or `tap`) fails when `notion.db` is missing, so a wrong path no longer looks like an empty workspace. The default all-source `sync` prints a notice and continues with the other enabled sources.
+An explicit `sync --source desktop` (or `tap`) fails when `notion.db` is missing and points you to `notcrawl doctor`, so a wrong path no longer looks like an empty workspace. The default all-source `sync` prints a notice and continues with the other enabled sources.
 
 ## Choose a source
 

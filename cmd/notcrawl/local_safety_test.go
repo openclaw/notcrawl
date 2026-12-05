@@ -60,9 +60,14 @@ func TestSyncDesktopUnavailableFailsOnlyWhenExplicit(t *testing.T) {
 		t.Fatal(err)
 	}
 	var stdout, stderr bytes.Buffer
-	err := run(context.Background(), []string{"--config", configPath, "sync", "--source", "desktop"}, &stdout, &stderr)
-	if err == nil || !strings.Contains(err.Error(), "desktop source unavailable") {
-		t.Fatalf("explicit desktop sync must fail on a missing notion.db, got %v", err)
+	for _, args := range [][]string{{"sync", "--source", "desktop"}, {"tap"}} {
+		err := run(context.Background(), append([]string{"--config", configPath}, args...), &stdout, &stderr)
+		if err == nil || !strings.Contains(err.Error(), "desktop source unavailable") {
+			t.Fatalf("%v must fail on a missing notion.db, got %v", args, err)
+		}
+		if !strings.Contains(err.Error(), "run notcrawl doctor") {
+			t.Fatalf("%v error lacks the doctor guidance: %v", args, err)
+		}
 	}
 	stdout.Reset()
 	stderr.Reset()
