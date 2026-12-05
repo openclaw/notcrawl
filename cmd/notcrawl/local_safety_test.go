@@ -36,6 +36,21 @@ func TestHelpAndInvalidNoArgCommandsDoNotTouchMissingConfig(t *testing.T) {
 	}
 }
 
+func TestMetadataAcceptsJSONFlagOnly(t *testing.T) {
+	var out bytes.Buffer
+	if err := run(context.Background(), []string{"metadata", "--json"}, &out, &bytes.Buffer{}); err != nil {
+		t.Fatalf("metadata --json: %v", err)
+	}
+	if !strings.Contains(out.String(), `"schema_version"`) {
+		t.Fatalf("metadata --json missing schema_version:\n%s", out.String())
+	}
+	for _, args := range [][]string{{"metadata", "extra"}, {"metadata", "--json", "extra"}, {"metadata", "--unknown-fixture"}} {
+		if err := run(context.Background(), args, &bytes.Buffer{}, &bytes.Buffer{}); err == nil {
+			t.Fatalf("%v was accepted", args)
+		}
+	}
+}
+
 func TestSyncDesktopUnavailableFailsOnlyWhenExplicit(t *testing.T) {
 	dir := t.TempDir()
 	configPath := filepath.Join(dir, "config.toml")

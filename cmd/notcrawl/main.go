@@ -44,7 +44,12 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return nil
 	}
 	switch cmd {
-	case "version", "metadata", "report", "tap", "export-md", "databases":
+	case "metadata":
+		// metadata always prints JSON; accept --json so scripted callers keep working.
+		if len(cmdArgs) > 1 || (len(cmdArgs) == 1 && cmdArgs[0] != "--json") {
+			return fmt.Errorf("metadata takes no arguments other than --json")
+		}
+	case "version", "report", "tap", "export-md", "databases":
 		if len(cmdArgs) != 0 {
 			return fmt.Errorf("%s takes no arguments", cmd)
 		}
