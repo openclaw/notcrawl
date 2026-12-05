@@ -2,11 +2,14 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
 	"log/slog"
+	"os"
 	"strings"
+	"time"
 
 	"github.com/openclaw/crawlkit/progress"
 	"github.com/openclaw/notcrawl/internal/config"
@@ -20,6 +23,8 @@ func runSync(ctx context.Context, stdout, stderr io.Writer, cfg config.Config, a
 	fs := flag.NewFlagSet("sync", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	source := fs.String("source", "all", "source: desktop, api, notion-mcp, all")
+	jsonOutput := fs.Bool("json", false, "emit source health as JSON")
+	full := fs.Bool("full", false, "refetch unchanged API page content")
 	verbose := fs.Bool("verbose", false, "write redacted sync diagnostics to stderr")
 	limit := fs.Int("limit", cfg.Notion.MCP.MaxPages, "maximum Notion MCP pages to fetch; 0 means unlimited")
 	var pageIDs, queries stringListFlag
@@ -33,6 +38,9 @@ func runSync(ctx context.Context, stdout, stderr io.Writer, cfg config.Config, a
 	}
 	if *source != "notion-mcp" && (len(pageIDs) > 0 || len(queries) > 0 || *limit != cfg.Notion.MCP.MaxPages) {
 		return fmt.Errorf("--page, --query, and --limit apply only to --source notion-mcp")
+	}
+	if *source != "all" && *source != "desktop" && *source != "api" && *source != "notion-mcp" {
+		return fmt.Errorf("unknown source %q", *source)
 	}
 	trace := newSyncTrace(stderr, *verbose)
 	defer func() { err = trace.finish(err) }()
@@ -83,14 +91,25 @@ func runSync(ctx context.Context, stdout, stderr io.Writer, cfg config.Config, a
 			completed++
 			tracker.Set(completed, "phase", "desktop", "pages", s.Pages, "blocks", s.Blocks, "collections", s.Collections)
 			trace.done("pages", s.Pages, "blocks", s.Blocks, "collections", s.Collections, "comments", s.Comments)
-			fmt.Fprintf(stdout, "desktop: pages=%d blocks=%d teams=%d collections=%d comments=%d snapshot=%s\n", s.Pages, s.Blocks, s.Teams, s.Collections, s.Comments, s.Source.Snapshot)
+			if *jsonOutput {
+				info, err := os.Stat(cfg.Notion.Desktop.Path)
+				if err != nil {
+					return err
+				}
+				if err := json.NewEncoder(stdout).Encode(map[string]any{"source": "desktop", "available": s.Source.Available, "pages": s.Pages, "blocks": s.Blocks, "collections": s.Collections, "comments": s.Comments, "source_modified": info.ModTime().UTC().Format(time.RFC3339), "completed": time.Now().UTC().Format(time.RFC3339)}); err != nil {
+					return err
+				}
+			} else {
+				fmt.Fprintf(stdout, "desktop: pages=%d blocks=%d teams=%d collections=%d comments=%d snapshot=%s\n", s.Pages, s.Blocks, s.Teams, s.Collections, s.Comments, s.Source.Snapshot)
+			}
 		case "api":
 			trace.start("api")
 			s, err := notionapi.Client{
-				BaseURL: cfg.Notion.API.BaseURL,
-				Version: cfg.Notion.API.Version,
-				Token:   cfg.APIToken(),
-				Trace:   trace.apiLogger(),
+				BaseURL:     cfg.Notion.API.BaseURL,
+				Version:     cfg.Notion.API.Version,
+				Token:       cfg.APIToken(),
+				Trace:       trace.apiLogger(),
+				Incremental: !*full,
 			}.Sync(ctx, st)
 			if err != nil {
 				return err
@@ -101,7 +120,13 @@ func runSync(ctx context.Context, stdout, stderr io.Writer, cfg config.Config, a
 			if !*verbose {
 				writeSyncWarnings(stderr, s.Warnings)
 			}
-			fmt.Fprintf(stdout, "api: users=%d pages=%d databases=%d database_rows=%d blocks=%d comments=%d\n", s.Users, s.Pages, s.Databases, s.DatabaseRows, s.Blocks, s.Comments)
+			if *jsonOutput {
+				if err := json.NewEncoder(stdout).Encode(map[string]any{"source": "api", "available": true, "pages": s.Pages, "blocks": s.Blocks, "databases": s.Databases, "database_rows": s.DatabaseRows, "comments": s.Comments, "warnings": len(s.Warnings), "comments_pending": s.CommentsPending, "comments_unavailable": s.CommentsUnavailable, "completed": time.Now().UTC().Format(time.RFC3339)}); err != nil {
+					return err
+				}
+			} else {
+				fmt.Fprintf(stdout, "api: users=%d pages=%d databases=%d database_rows=%d blocks=%d comments=%d\n", s.Users, s.Pages, s.Databases, s.DatabaseRows, s.Blocks, s.Comments)
+			}
 		case "notion-mcp":
 			trace.start("notion-mcp")
 			s, err := syncNotionMCP(ctx, st, cfg, notionmcp.SyncOptions{PageIDs: pageIDs, Queries: queries, Limit: *limit})

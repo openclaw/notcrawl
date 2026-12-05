@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/openclaw/notcrawl/internal/notiontext"
 	"github.com/openclaw/notcrawl/internal/store"
@@ -177,7 +178,7 @@ func (c Client) ingestComments(ctx context.Context, st *store.Store, pageID, spa
 		var resp obj
 		if err := c.do(ctx, http.MethodGet, path, nil, &resp); err != nil {
 			if isIgnoredCommentError(err) {
-				return count, nil
+				return count, st.SetSyncState(ctx, SourceName, "page_comments_unavailable", pageID, time.Now().Format(time.RFC3339Nano))
 			}
 			return count, err
 		}
@@ -211,7 +212,10 @@ func (c Client) ingestComments(ctx context.Context, st *store.Store, pageID, spa
 			return count, err
 		}
 		if !more {
-			return count, nil
+			if err := st.ClearSyncState(ctx, SourceName, "page_comments_unavailable", pageID); err != nil {
+				return count, err
+			}
+			return count, st.SetSyncState(ctx, SourceName, "page_comments", pageID, time.Now().Format(time.RFC3339Nano))
 		}
 		cursor = next
 	}
