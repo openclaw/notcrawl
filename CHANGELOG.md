@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Build with Go 1.27.5 to fix four reachable standard-library vulnerabilities while retaining the Go 1.27.1 minimum.
+
+- Update CrawlKit to 0.19.1, SQLite to 1.64.0, terminal rendering dependencies, and CodeQL to 4.39.5 while preserving the Go 1.27.1 minimum and SQLite-compatible libc pin. Thanks @dependabot! #258 #259 #260
+
 ## 0.6.14 - 2026-12-05
 
 **Highlights:** Preserve archived pages when Notion returns partial query results and retain exact numeric values in exports.
