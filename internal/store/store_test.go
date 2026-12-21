@@ -9,12 +9,18 @@ import (
 	"testing"
 )
 
-func TestStoreUpsertsAndSearchesPage(t *testing.T) {
+func openTestStore(t *testing.T) *Store {
+	t.Helper()
 	st, err := Open(filepath.Join(t.TempDir(), "notcrawl.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer st.Close()
+	t.Cleanup(func() { _ = st.Close() })
+	return st
+}
+
+func TestStoreUpsertsAndSearchesPage(t *testing.T) {
+	st := openTestStore(t)
 	ctx := context.Background()
 	now := NowMS()
 	if err := st.UpsertPage(ctx, Page{ID: "page1", Title: "Launch Plan", Alive: true, Source: "test", SyncedAt: now}); err != nil {
@@ -37,11 +43,7 @@ func TestStoreUpsertsAndSearchesPage(t *testing.T) {
 
 func TestStoreRecordsAndClearsExplicitTombstoneMetadata(t *testing.T) {
 	ctx := context.Background()
-	st, err := Open(filepath.Join(t.TempDir(), "notcrawl.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
+	st := openTestStore(t)
 	const deletedAt = int64(12345)
 	if err := st.UpsertPage(ctx, Page{ID: "page1", Title: "Page", Alive: true, Source: "api", SyncedAt: deletedAt - 1}); err != nil {
 		t.Fatal(err)
@@ -75,11 +77,7 @@ func TestStoreRecordsAndClearsExplicitTombstoneMetadata(t *testing.T) {
 
 func TestStoreRecordsAuthoritativeEnumerationTombstoneReason(t *testing.T) {
 	ctx := context.Background()
-	st, err := Open(filepath.Join(t.TempDir(), "notcrawl.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
+	st := openTestStore(t)
 	if err := st.UpsertPage(ctx, Page{ID: "page1", Title: "Page", Alive: true, Source: "api", SyncedAt: 1}); err != nil {
 		t.Fatal(err)
 	}
@@ -105,11 +103,7 @@ func TestStoreRecordsAuthoritativeEnumerationTombstoneReason(t *testing.T) {
 
 func TestStoreRecordsParentDeleteTombstoneReason(t *testing.T) {
 	ctx := context.Background()
-	st, err := Open(filepath.Join(t.TempDir(), "notcrawl.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
+	st := openTestStore(t)
 	if err := st.UpsertPage(ctx, Page{ID: "page1", Title: "Page", Alive: true, Source: "api", SyncedAt: 1}); err != nil {
 		t.Fatal(err)
 	}
@@ -174,11 +168,7 @@ func TestStoreMigratesLegacyTombstoneMetadata(t *testing.T) {
 
 func TestStoreRestoresDesktopPayloadWhenAPISourceRetires(t *testing.T) {
 	ctx := context.Background()
-	st, err := Open(filepath.Join(t.TempDir(), "notcrawl.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
+	st := openTestStore(t)
 	now := NowMS()
 	if err := st.UpsertPage(ctx, Page{ID: "page1", Title: "Desktop title", Alive: true, Source: "desktop", SyncedAt: now}); err != nil {
 		t.Fatal(err)
@@ -217,11 +207,7 @@ func TestStoreRestoresDesktopPayloadWhenAPISourceRetires(t *testing.T) {
 
 func TestStoreOrdersAPIThenNotionMCPThenDesktop(t *testing.T) {
 	ctx := context.Background()
-	st, err := Open(filepath.Join(t.TempDir(), "notcrawl.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
+	st := openTestStore(t)
 	now := NowMS()
 	for i, page := range []Page{
 		{ID: "page1", Title: "Desktop", Alive: true, Source: SourceDesktop, SyncedAt: now},
@@ -254,11 +240,7 @@ func TestStoreOrdersAPIThenNotionMCPThenDesktop(t *testing.T) {
 
 func TestStoreFTSPrefersNotionMCPMarkdownOverDesktopBlocks(t *testing.T) {
 	ctx := context.Background()
-	st, err := Open(filepath.Join(t.TempDir(), "notcrawl.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
+	st := openTestStore(t)
 	now := NowMS()
 	if err := st.UpsertPage(ctx, Page{ID: "page1", Title: "Page", Alive: true, Source: SourceDesktop, SyncedAt: now}); err != nil {
 		t.Fatal(err)
@@ -305,11 +287,7 @@ func TestStoreFTSPrefersNotionMCPMarkdownOverDesktopBlocks(t *testing.T) {
 
 func TestStoreKeepsStructureWhenNewerFallbackPayloadIsOrphaned(t *testing.T) {
 	ctx := context.Background()
-	st, err := Open(filepath.Join(t.TempDir(), "notcrawl.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
+	st := openTestStore(t)
 	now := NowMS()
 	if err := st.UpsertBlock(ctx, Block{
 		ID: "block1", PageID: "page1", ParentID: "page1", Type: "text", Text: "Complete Desktop body",
@@ -346,11 +324,7 @@ func TestStoreKeepsStructureWhenNewerFallbackPayloadIsOrphaned(t *testing.T) {
 
 func TestStoreRefreshesBothPageIndexesWhenFallbackBlockMoved(t *testing.T) {
 	ctx := context.Background()
-	st, err := Open(filepath.Join(t.TempDir(), "notcrawl.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
+	st := openTestStore(t)
 	now := NowMS()
 	if err := st.UpsertPage(ctx, Page{ID: "desktop-page", Title: "Desktop page", Alive: true, Source: "desktop", SyncedAt: now}); err != nil {
 		t.Fatal(err)
@@ -387,11 +361,7 @@ func TestStoreRefreshesBothPageIndexesWhenFallbackBlockMoved(t *testing.T) {
 
 func TestStoreRefreshesBothPageIndexesWhenLiveBlockMoves(t *testing.T) {
 	ctx := context.Background()
-	st, err := Open(filepath.Join(t.TempDir(), "notcrawl.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
+	st := openTestStore(t)
 	now := NowMS()
 	for _, page := range []Page{
 		{ID: "old-page", Title: "Old page", Alive: true, Source: "api", SyncedAt: now},
@@ -424,11 +394,7 @@ func TestStoreRefreshesBothPageIndexesWhenLiveBlockMoves(t *testing.T) {
 
 func TestStoreRestoresCommentPayload(t *testing.T) {
 	ctx := context.Background()
-	st, err := Open(filepath.Join(t.TempDir(), "notcrawl.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
+	st := openTestStore(t)
 	now := NowMS()
 	if err := st.UpsertComment(ctx, Comment{ID: "comment1", PageID: "page1", Text: "Desktop comment", Alive: true, Source: "desktop", SyncedAt: now}); err != nil {
 		t.Fatal(err)
@@ -449,11 +415,7 @@ func TestStoreRestoresCommentPayload(t *testing.T) {
 }
 
 func TestStoreSearchRanksByRelevanceThenRecency(t *testing.T) {
-	st, err := Open(filepath.Join(t.TempDir(), "notcrawl.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
+	st := openTestStore(t)
 	ctx := context.Background()
 	now := NowMS()
 	pages := []Page{
@@ -480,11 +442,7 @@ func TestStoreSearchRanksByRelevanceThenRecency(t *testing.T) {
 }
 
 func TestStoreSearchIncludesComments(t *testing.T) {
-	st, err := Open(filepath.Join(t.TempDir(), "notcrawl.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
+	st := openTestStore(t)
 	ctx := context.Background()
 	now := NowMS()
 	if err := st.UpsertPage(ctx, Page{ID: "page1", Title: "Launch", Alive: true, Source: "test", SyncedAt: now}); err != nil {
@@ -504,18 +462,16 @@ func TestStoreSearchIncludesComments(t *testing.T) {
 }
 
 func TestStoreDefersPageFTSRefresh(t *testing.T) {
-	st, err := Open(filepath.Join(t.TempDir(), "notcrawl.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
+	st := openTestStore(t)
 	ctx := context.Background()
 	now := NowMS()
-	err = st.DeferPageFTS(ctx, func() error {
+	err := st.DeferPageFTS(ctx, func() error {
 		if err := st.UpsertPage(ctx, Page{ID: "page1", Title: "Launch Plan", Alive: true, Source: "test", SyncedAt: now}); err != nil {
 			return err
 		}
-		if err := st.UpsertBlock(ctx, Block{ID: "block1", PageID: "page1", Type: "text", Text: "deferred sqlite refresh", Alive: true, Source: "test", SyncedAt: now}); err != nil {
+		if err := st.DeferPageFTS(ctx, func() error {
+			return st.UpsertBlock(ctx, Block{ID: "block1", PageID: "page1", Type: "text", Text: "deferred sqlite refresh", Alive: true, Source: "test", SyncedAt: now})
+		}); err != nil {
 			return err
 		}
 		results, err := st.Search(ctx, "sqlite", 10)
@@ -540,11 +496,7 @@ func TestStoreDefersPageFTSRefresh(t *testing.T) {
 }
 
 func TestStoreTransactionCommitsAndRollsBack(t *testing.T) {
-	st, err := Open(filepath.Join(t.TempDir(), "notcrawl.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
+	st := openTestStore(t)
 	ctx := context.Background()
 	now := NowMS()
 	if err := st.WithTransaction(ctx, func() error {
@@ -561,7 +513,7 @@ func TestStoreTransactionCommitsAndRollsBack(t *testing.T) {
 	}
 
 	sentinel := errors.New("rollback")
-	err = st.WithTransaction(ctx, func() error {
+	err := st.WithTransaction(ctx, func() error {
 		if err := st.UpsertPage(ctx, Page{ID: "rollback", Title: "Rollback", Alive: true, Source: "test", SyncedAt: now}); err != nil {
 			return err
 		}
@@ -579,11 +531,7 @@ func TestStoreTransactionCommitsAndRollsBack(t *testing.T) {
 }
 
 func TestStoreEnsuresFallbackSpaces(t *testing.T) {
-	st, err := Open(filepath.Join(t.TempDir(), "notcrawl.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
+	st := openTestStore(t)
 	ctx := context.Background()
 	now := NowMS()
 	spaceID := "52f1c029-1111-2222-3333-ea9259e0"
@@ -615,11 +563,7 @@ func TestStoreEnsuresFallbackSpaces(t *testing.T) {
 }
 
 func TestStoreOrdersBlocksByDisplayOrder(t *testing.T) {
-	st, err := Open(filepath.Join(t.TempDir(), "notcrawl.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
+	st := openTestStore(t)
 	ctx := context.Background()
 	now := NowMS()
 	if err := st.UpsertPage(ctx, Page{ID: "page1", Title: "Launch Plan", Alive: true, Source: "test", SyncedAt: now}); err != nil {
@@ -645,11 +589,7 @@ func TestStoreOrdersBlocksByDisplayOrder(t *testing.T) {
 }
 
 func TestStoreDisplayTreeOrder(t *testing.T) {
-	st, err := Open(filepath.Join(t.TempDir(), "notcrawl.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
+	st := openTestStore(t)
 	ctx := context.Background()
 	now := NowMS()
 	if err := st.UpsertPage(ctx, Page{ID: "page1", Title: "Recipe", Alive: true, Source: "test", SyncedAt: now}); err != nil {
@@ -764,11 +704,7 @@ func TestStoreOpenAppliesSQLitePragmasAndPrivateFileMode(t *testing.T) {
 }
 
 func TestFallbackPayloadReadErrors(t *testing.T) {
-	st, err := Open(filepath.Join(t.TempDir(), "notcrawl.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
+	st := openTestStore(t)
 	ctx := t.Context()
 	if got, err := st.preferredFallbackPayload(ctx, "page", "page1", SourceDesktop, "incoming"); err != nil || got != "incoming" {
 		t.Fatalf("missing fallback returned %q, %v", got, err)

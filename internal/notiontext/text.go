@@ -102,41 +102,23 @@ func ShortID(id string) string {
 func Slug(s string) string {
 	s = strings.ToLower(Normalize(s))
 	var b strings.Builder
-	lastDash := false
-	wrote := false
+	separator := false
 	for _, r := range s {
 		switch {
-		case isSlugRune(r):
+		case unicode.IsLetter(r) || unicode.IsNumber(r):
+			if separator {
+				b.WriteByte('-')
+			}
 			b.WriteRune(r)
-			lastDash = false
-			wrote = true
-		case isSlugSeparator(r):
-			if wrote && !lastDash {
-				b.WriteByte('-')
-				lastDash = true
-			}
-		case unicode.IsControl(r):
-			continue
-		default:
-			if wrote && !lastDash {
-				b.WriteByte('-')
-				lastDash = true
-			}
+			separator = false
+		case unicode.IsSpace(r) || !unicode.IsControl(r):
+			separator = b.Len() > 0
 		}
 	}
-	out := strings.Trim(b.String(), "-")
-	if out == "" {
+	if b.Len() == 0 {
 		return "untitled"
 	}
-	return out
-}
-
-func isSlugRune(r rune) bool {
-	return unicode.IsLetter(r) || unicode.IsNumber(r)
-}
-
-func isSlugSeparator(r rune) bool {
-	return unicode.IsSpace(r) || strings.ContainsRune(`-_/.\:;`, r)
+	return b.String()
 }
 
 func MarshalRaw(m map[string]any) string {

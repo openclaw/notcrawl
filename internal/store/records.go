@@ -108,7 +108,9 @@ func (s *Store) upsertSourceRecord(ctx context.Context, record sourceRecord, wri
 	if !record.alive {
 		sourcePayload = ""
 	}
-	if record.alive && exists && canonicalSource != record.source && canonicalLive && !sourcePreferred(record.source, canonicalSource) {
+	otherLiveSource := exists && canonicalSource != record.source && canonicalLive
+	keepCanonical := otherLiveSource && sourcePriority(record.source) < sourcePriority(canonicalSource)
+	if record.alive && keepCanonical {
 		sourcePayload, err = s.preferredFallbackPayload(ctx, record.kind, record.id, record.source, sourcePayload)
 		if err != nil {
 			return err
@@ -128,10 +130,10 @@ func (s *Store) upsertSourceRecord(ctx context.Context, record sourceRecord, wri
 		}
 		return refreshFTS()
 	}
-	if exists && canonicalSource != record.source && canonicalLive && !sourcePreferred(record.source, canonicalSource) {
+	if keepCanonical {
 		return s.refreshRecordAlive(ctx, record.kind, record.id)
 	}
-	if exists && canonicalSource != record.source && canonicalLive {
+	if otherLiveSource {
 		if err := s.saveCanonicalPayload(ctx, record.kind, record.id, canonicalSource); err != nil {
 			return err
 		}

@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -210,10 +211,6 @@ func (s *Store) upsertRecordSource(ctx context.Context, recordTable, recordID, s
 	return err
 }
 
-func sourcePreferred(incoming, current string) bool {
-	return sourcePriority(incoming) >= sourcePriority(current)
-}
-
 func sourcePriority(source string) int {
 	switch source {
 	case SourceAPI:
@@ -262,33 +259,15 @@ func preserveFallbackStructure(recordTable, existing, incoming string) string {
 		return incoming
 	}
 	newValue.PageID = oldValue.PageID
-	if newValue.SpaceID == "" {
-		newValue.SpaceID = oldValue.SpaceID
-	}
-	if newValue.ParentID == "" {
-		newValue.ParentID = oldValue.ParentID
-	}
-	if newValue.ParentTable == "" {
-		newValue.ParentTable = oldValue.ParentTable
-	}
-	if newValue.Type == "" {
-		newValue.Type = oldValue.Type
-	}
-	if newValue.Text == "" {
-		newValue.Text = oldValue.Text
-	}
-	if newValue.PropertiesJSON == "" {
-		newValue.PropertiesJSON = oldValue.PropertiesJSON
-	}
-	if newValue.ContentJSON == "" {
-		newValue.ContentJSON = oldValue.ContentJSON
-	}
-	if newValue.FormatJSON == "" {
-		newValue.FormatJSON = oldValue.FormatJSON
-	}
-	if newValue.RawJSON == "" {
-		newValue.RawJSON = oldValue.RawJSON
-	}
+	newValue.SpaceID = cmp.Or(newValue.SpaceID, oldValue.SpaceID)
+	newValue.ParentID = cmp.Or(newValue.ParentID, oldValue.ParentID)
+	newValue.ParentTable = cmp.Or(newValue.ParentTable, oldValue.ParentTable)
+	newValue.Type = cmp.Or(newValue.Type, oldValue.Type)
+	newValue.Text = cmp.Or(newValue.Text, oldValue.Text)
+	newValue.PropertiesJSON = cmp.Or(newValue.PropertiesJSON, oldValue.PropertiesJSON)
+	newValue.ContentJSON = cmp.Or(newValue.ContentJSON, oldValue.ContentJSON)
+	newValue.FormatJSON = cmp.Or(newValue.FormatJSON, oldValue.FormatJSON)
+	newValue.RawJSON = cmp.Or(newValue.RawJSON, oldValue.RawJSON)
 	payload, err := json.Marshal(newValue)
 	if err != nil {
 		return incoming
@@ -376,39 +355,26 @@ func (s *Store) clearRecordSourcePayload(ctx context.Context, recordTable, recor
 }
 
 func (s *Store) saveCanonicalPayload(ctx context.Context, recordTable, recordID, source string) error {
-	var payload []byte
+	var value any
+	var err error
 	switch recordTable {
 	case "page":
-		x, err := s.pageByID(ctx, recordID)
-		if err != nil {
-			return err
-		}
-		payload, err = json.Marshal(x)
-		if err != nil {
-			return err
-		}
+		value, err = s.pageByID(ctx, recordID)
 	case "block":
-		x, err := s.blockByID(ctx, recordID)
-		if err != nil {
-			return err
-		}
-		payload, err = json.Marshal(x)
-		if err != nil {
-			return err
-		}
+		value, err = s.blockByID(ctx, recordID)
 	case "comment":
-		x, err := s.commentByID(ctx, recordID)
-		if err != nil {
-			return err
-		}
-		payload, err = json.Marshal(x)
-		if err != nil {
-			return err
-		}
+		value, err = s.commentByID(ctx, recordID)
 	default:
 		return fmt.Errorf("unsupported record table %q", recordTable)
 	}
-	_, err := s.execContext(ctx, `update record_sources set payload_json = ?
+	if err != nil {
+		return err
+	}
+	payload, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	_, err = s.execContext(ctx, `update record_sources set payload_json = ?
 		where record_table = ? and record_id = ? and source = ?`, string(payload), recordTable, recordID, source)
 	return err
 }
@@ -492,18 +458,17 @@ func (s *Store) RecordHasLiveSource(ctx context.Context, recordTable, recordID, 
 }
 
 func (s *Store) RecordSourceState(ctx context.Context, recordTable, recordID, source string) (bool, bool, error) {
-	var exists int
 	var alive int
-	err := s.queryRowContext(ctx, `select 1, alive from record_sources
+	err := s.queryRowContext(ctx, `select alive from record_sources
 		where record_table = ? and record_id = ? and source = ?`,
-		recordTable, recordID, source).Scan(&exists, &alive)
+		recordTable, recordID, source).Scan(&alive)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, false, nil
 	}
 	if err != nil {
 		return false, false, err
 	}
-	return exists != 0, IntBool(alive), nil
+	return true, IntBool(alive), nil
 }
 
 func (s *Store) refreshRecordAlive(ctx context.Context, recordTable, recordID string) error {

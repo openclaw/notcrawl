@@ -59,12 +59,9 @@ func Build(ctx context.Context, st *store.Store, opts Options) (ActivityReport, 
 	if err := scanTotals(ctx, st.DB(), &report); err != nil {
 		return ActivityReport{}, err
 	}
-	var anchor time.Time
+	anchor := report.GeneratedAt
 	if report.LatestEditedAt != nil {
 		anchor = *report.LatestEditedAt
-	}
-	if anchor.IsZero() {
-		anchor = now.UTC()
 	}
 	for _, window := range []struct {
 		label string
@@ -80,7 +77,7 @@ func Build(ctx context.Context, st *store.Store, opts Options) (ActivityReport, 
 		}
 		report.Windows = append(report.Windows, stats)
 	}
-	weekSince := anchor.Add(-7 * 24 * time.Hour)
+	weekSince := anchor.Add(-7 * 24 * time.Hour).UnixMilli()
 	var err error
 	report.TopCollections, err = ranked(ctx, st.DB(), `
 select coalesce(nullif(c.name, ''), nullif(p.collection_id, ''), 'no database') as name, count(*) as total
@@ -90,12 +87,9 @@ where p.alive = 1 and coalesce(p.last_edited_time, p.created_time, 0) >= ?
 group by coalesce(nullif(c.name, ''), nullif(p.collection_id, ''), 'no database')
 order by total desc, name asc
 limit ?
-`, unixMilli(weekSince), 8)
+`, weekSince, 8)
 	if err != nil {
 		return ActivityReport{}, err
-	}
-	if report.TopCollections == nil {
-		report.TopCollections = []RankedCount{}
 	}
 	report.TopSpaces, err = ranked(ctx, st.DB(), `
 select coalesce(nullif(s.name, ''), nullif(p.space_id, ''), 'default') as name, count(*) as total
@@ -105,19 +99,13 @@ where p.alive = 1 and coalesce(p.last_edited_time, p.created_time, 0) >= ?
 group by coalesce(nullif(s.name, ''), nullif(p.space_id, ''), 'default')
 order by total desc, name asc
 limit ?
-`, unixMilli(weekSince), 8)
+`, weekSince, 8)
 	if err != nil {
 		return ActivityReport{}, err
-	}
-	if report.TopSpaces == nil {
-		report.TopSpaces = []RankedCount{}
 	}
 	report.RecentPages, err = recentPages(ctx, st.DB(), 8)
 	if err != nil {
 		return ActivityReport{}, err
-	}
-	if report.RecentPages == nil {
-		report.RecentPages = []PageActivity{}
 	}
 	return report, nil
 }
@@ -155,7 +143,7 @@ select
 
 func scanWindow(ctx context.Context, db *sql.DB, label string, since time.Time) (WindowStats, error) {
 	stats := WindowStats{Label: label, Since: since.UTC()}
-	cutoff := unixMilli(since)
+	cutoff := since.UnixMilli()
 	if err := db.QueryRowContext(ctx, `
 select
 	(select count(*) from pages where alive = 1 and coalesce(last_edited_time, created_time, 0) >= ?),
@@ -173,7 +161,7 @@ func ranked(ctx context.Context, db *sql.DB, query string, args ...any) ([]Ranke
 		return nil, err
 	}
 	defer rows.Close()
-	var out []RankedCount
+	out := []RankedCount{}
 	for rows.Next() {
 		var row RankedCount
 		if err := rows.Scan(&row.Name, &row.Count); err != nil {
@@ -196,7 +184,7 @@ limit ?
 		return nil, err
 	}
 	defer rows.Close()
-	var out []PageActivity
+	out := []PageActivity{}
 	for rows.Next() {
 		var row PageActivity
 		var edited int64
@@ -210,8 +198,4 @@ limit ?
 		out = append(out, row)
 	}
 	return out, rows.Err()
-}
-
-func unixMilli(t time.Time) int64 {
-	return t.UTC().UnixMilli()
 }

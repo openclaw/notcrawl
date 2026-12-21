@@ -1,6 +1,7 @@
 package notionmcp
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -274,7 +275,7 @@ func (g *gatewayClient) rpcNotify(ctx context.Context, method string, params any
 
 func (g *gatewayClient) post(ctx context.Context, body []byte) (int, []byte, error) {
 	for attempt := 0; ; attempt++ {
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, g.baseURL, strings.NewReader(string(body)))
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, g.baseURL, bytes.NewReader(body))
 		if err != nil {
 			return 0, nil, err
 		}
@@ -336,7 +337,7 @@ func resolveNotionTools(tools []toolDefinition, connectorID string) (notionTools
 		if !matchesNotionConnector(tool, connectorID) {
 			continue
 		}
-		identity := strings.ToLower(strings.Join([]string{tool.Name, tool.Title, toolMetaURI(tool)}, " "))
+		identity := strings.ToLower(strings.Join([]string{tool.Name, tool.Title, tool.Meta.ResourceURI}, " "))
 		if strings.Contains(identity, "legacy") {
 			continue
 		}
@@ -373,13 +374,6 @@ func matchesNotionConnector(tool toolDefinition, connectorID string) bool {
 		return tool.Meta.ConnectorID == connectorID
 	}
 	return strings.EqualFold(strings.TrimSpace(tool.Meta.ConnectorName), "Notion")
-}
-
-func toolMetaURI(tool toolDefinition) string {
-	if tool.Meta == nil {
-		return ""
-	}
-	return tool.Meta.ResourceURI
 }
 
 func resolveAuth(authPath string) (authInfo, error) {

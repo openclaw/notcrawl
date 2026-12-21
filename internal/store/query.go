@@ -123,16 +123,7 @@ func (s *Store) PageBlockCoverage(ctx context.Context, pageID string) (BlockCove
 }
 
 func pageBlocksDisplayOrder(pageID string, blocks []Block) []Block {
-	children := map[string][]Block{}
-	for _, block := range blocks {
-		if block.ID == pageID {
-			continue
-		}
-		children[block.ParentID] = append(children[block.ParentID], block)
-	}
-	for parent := range children {
-		SortBlockSiblings(children[parent])
-	}
+	children := BlockChildren(pageID, blocks)
 
 	ordered := make([]Block, 0, len(blocks))
 	seen := map[string]struct{}{}

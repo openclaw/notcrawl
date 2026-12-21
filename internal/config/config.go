@@ -108,26 +108,24 @@ func DefaultPath() (string, error) {
 	return paths.ConfigPath, err
 }
 
-func Load(path string) (Config, error) {
+func configPath(path string) (string, error) {
 	if strings.TrimSpace(path) == "" {
 		var err error
 		path, err = DefaultPath()
 		if err != nil {
-			return Config{}, err
+			return "", err
 		}
 	}
-	path, err := ExpandPath(path)
+	return ExpandPath(path)
+}
+
+func Load(path string) (Config, error) {
+	path, err := configPath(path)
 	if err != nil {
 		return Config{}, err
 	}
 	cfg := Default()
-	if err := crawlconfig.LoadTOML(path, &cfg); err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			if err := cfg.Resolve(); err != nil {
-				return Config{}, err
-			}
-			return cfg, nil
-		}
+	if err := crawlconfig.LoadTOML(path, &cfg); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return Config{}, err
 	}
 	if err := cfg.Resolve(); err != nil {
@@ -137,14 +135,7 @@ func Load(path string) (Config, error) {
 }
 
 func WriteStarter(path string) (string, error) {
-	if strings.TrimSpace(path) == "" {
-		var err error
-		path, err = DefaultPath()
-		if err != nil {
-			return "", err
-		}
-	}
-	path, err := ExpandPath(path)
+	path, err := configPath(path)
 	if err != nil {
 		return "", err
 	}

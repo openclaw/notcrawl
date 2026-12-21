@@ -26,13 +26,15 @@ func Publish(ctx context.Context, st *store.Store, opts PublishOptions) (Publish
 	if opts.Message == "" {
 		opts.Message = "archive: notcrawl snapshot"
 	}
-	if strings.TrimSpace(opts.Tag) != "" && !opts.Commit {
+	tagged := strings.TrimSpace(opts.Tag) != ""
+	if tagged && !opts.Commit {
 		return PublishSummary{}, fmt.Errorf("snapshot tag requires a commit")
 	}
 	if err := ensureRepo(ctx, opts.RepoPath, opts.Remote, opts.Branch); err != nil {
 		return PublishSummary{}, err
 	}
-	if err := mirror.ValidateTag(ctx, mirror.Options{RepoPath: opts.RepoPath, Remote: opts.Remote, Branch: opts.Branch}, opts.Tag); err != nil {
+	mirrorOpts := mirror.Options{RepoPath: opts.RepoPath, Remote: opts.Remote, Branch: opts.Branch}
+	if err := mirror.ValidateTag(ctx, mirrorOpts, opts.Tag); err != nil {
 		return PublishSummary{}, err
 	}
 	if opts.Push {
@@ -56,14 +58,14 @@ func Publish(ctx context.Context, st *store.Store, opts PublishOptions) (Publish
 			return PublishSummary{}, err
 		}
 		manifest.Tables = append(manifest.Tables, tm)
-		dataKeep[filepath.Clean(filepath.Join(opts.RepoPath, tm.Path))] = true
+		dataKeep[filepath.Join(opts.RepoPath, tm.Path)] = true
 	}
 	recordSources, err := exportTable(ctx, st.DB(), opts.RepoPath, "record_sources")
 	if err != nil {
 		return PublishSummary{}, err
 	}
 	manifest.RecordSources = &recordSources
-	dataKeep[filepath.Clean(filepath.Join(opts.RepoPath, recordSources.Path))] = true
+	dataKeep[filepath.Join(opts.RepoPath, recordSources.Path)] = true
 	if err := pruneGeneratedFiles(dataRoot, dataKeep, func(path string) bool {
 		return strings.HasSuffix(path, ".jsonl.gz")
 	}); err != nil {
@@ -106,17 +108,15 @@ func Publish(ctx context.Context, st *store.Store, opts PublishOptions) (Publish
 		}
 		s.Committed = committed
 	}
-	if strings.TrimSpace(opts.Tag) != "" {
-		tag, err := mirror.CreateImmutableTag(ctx, mirror.Options{RepoPath: opts.RepoPath, Remote: opts.Remote, Branch: opts.Branch}, opts.Tag)
+	if tagged {
+		tag, err := mirror.CreateImmutableTag(ctx, mirrorOpts, opts.Tag)
 		if err != nil {
 			return s, err
 		}
 		s.Tag = tag
 	}
 	if opts.Push {
-		mirrorOpts := mirror.Options{RepoPath: opts.RepoPath, Remote: opts.Remote, Branch: opts.Branch}
-		var err error
-		if strings.TrimSpace(opts.Tag) == "" {
+		if !tagged {
 			err = mirror.Push(ctx, mirrorOpts)
 		} else {
 			err = mirror.PushSnapshot(ctx, mirrorOpts, opts.Tag)
@@ -138,9 +138,6 @@ func ensureRepo(ctx context.Context, repoPath, remote, branch string) error {
 }
 
 func commitGenerated(ctx context.Context, repoPath, message string) (bool, error) {
-	if message == "" {
-		message = "archive: notcrawl snapshot"
-	}
 	// Git cannot commit an empty directory pathspec. Keep pages addressable
 	// even before the first page, or after the last generated page is removed.
 	marker, err := os.OpenFile(filepath.Join(repoPath, "pages", ".gitkeep"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)

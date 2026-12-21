@@ -1,6 +1,7 @@
 package notionapi
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"net/http"
@@ -22,7 +23,7 @@ func (c Client) ingestCollection(ctx context.Context, st *store.Store, collectio
 	if len(parent) == 0 {
 		parent = collection.mapObj("database_parent")
 	}
-	parentID := firstNonEmpty(parent.string("database_id"), parent.string("page_id"), parent.string("block_id"), parent.string("workspace"))
+	parentID := cmp.Or(parent.string("database_id"), parent.string("page_id"), parent.string("block_id"), parent.string("workspace"))
 	name := notiontext.Plain(collection["title"])
 	if name == "" {
 		name = id

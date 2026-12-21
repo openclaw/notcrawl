@@ -24,25 +24,22 @@ func decodeMap(raw string) map[string]any {
 }
 
 func PropertyText(v any, refs ReferenceLabels) string {
-	if text, ok := desktopValueText(v, refs); ok {
-		return text
+	if text, ok := desktopPlain(v, refs); ok {
+		return notiontext.Normalize(strings.ReplaceAll(text, " , ", ", "))
 	}
 	m, ok := v.(map[string]any)
 	if !ok {
 		return notiontext.Plain(v)
 	}
 	typ, _ := m["type"].(string)
-	if typ == "" {
-		return notiontext.Plain(v)
-	}
 	switch typ {
 	case "title", "rich_text":
 		return notiontext.Plain(m[typ])
 	case "number":
 		return numberText(m["number"])
-	case "select", "status":
+	case "select", "status", "created_by", "last_edited_by":
 		return namedObject(m[typ])
-	case "multi_select":
+	case "multi_select", "people", "files":
 		return joinNamed(m[typ])
 	case "date":
 		return dateText(m["date"])
@@ -54,29 +51,16 @@ func PropertyText(v any, refs ReferenceLabels) string {
 		if s, ok := m[typ].(string); ok {
 			return s
 		}
-	case "people", "files":
-		return joinNamed(m[typ])
 	case "relation":
 		return joinIDs(m[typ], refs)
 	case "formula":
-		return formulaText(m["formula"], refs)
+		return formulaText(m["formula"])
 	case "rollup":
 		return rollupText(m["rollup"], refs)
-	case "created_by", "last_edited_by":
-		return namedObject(m[typ])
 	case "unique_id":
 		return uniqueIDText(m["unique_id"])
 	}
 	return notiontext.Plain(v)
-}
-
-func desktopValueText(v any, refs ReferenceLabels) (string, bool) {
-	text, ok := desktopPlain(v, refs)
-	if !ok {
-		return "", false
-	}
-	text = notiontext.Normalize(strings.ReplaceAll(text, " , ", ", "))
-	return text, true
 }
 
 func desktopPlain(v any, refs ReferenceLabels) (string, bool) {
@@ -96,26 +80,21 @@ func desktopPlain(v any, refs ReferenceLabels) (string, bool) {
 			if marker == "‣" && len(x) > 1 {
 				return desktopRefListText(x[1], refs), true
 			}
-			if marker == "," {
-				return ",", true
-			}
 			if marker != "" {
 				return marker, true
 			}
 		}
 		parts := make([]string, 0, len(x))
-		handled := false
 		for _, item := range x {
 			text, ok := desktopPlain(item, refs)
 			if !ok {
 				return "", false
 			}
-			handled = true
 			if text != "" {
 				parts = append(parts, text)
 			}
 		}
-		return strings.Join(parts, " "), handled
+		return strings.Join(parts, " "), true
 	default:
 		return "", false
 	}
@@ -243,7 +222,7 @@ func dateText(v any) string {
 	return start
 }
 
-func formulaText(v any, refs ReferenceLabels) string {
+func formulaText(v any) string {
 	m, ok := v.(map[string]any)
 	if !ok {
 		return ""
@@ -261,9 +240,6 @@ func formulaText(v any, refs ReferenceLabels) string {
 		}
 	case "date":
 		return dateText(m["date"])
-	}
-	if text, ok := desktopValueText(v, refs); ok {
-		return text
 	}
 	return notiontext.Plain(v)
 }
@@ -288,9 +264,6 @@ func rollupText(v any, refs ReferenceLabels) string {
 			}
 		}
 		return strings.Join(parts, ", ")
-	}
-	if text, ok := desktopValueText(v, refs); ok {
-		return text
 	}
 	return notiontext.Plain(v)
 }
