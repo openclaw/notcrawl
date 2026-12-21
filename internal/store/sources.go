@@ -225,21 +225,29 @@ func sourcePriority(source string) int {
 	}
 }
 
-func (s *Store) preferredFallbackPayload(ctx context.Context, recordTable, recordID, source, incoming string) (string, error) {
-	var existing sql.NullString
-	err := s.queryRowContext(ctx, `select payload_json from record_sources
-		where record_table = ? and record_id = ? and source = ?`, recordTable, recordID, source).Scan(&existing)
-	if errors.Is(err, sql.ErrNoRows) || !existing.Valid || existing.String == "" {
-		return incoming, nil
+func scanFallbackPayload(row *sql.Row) (string, error) {
+	var payload sql.NullString
+	err := row.Scan(&payload)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
 	}
+	return payload.String, err
+}
+
+func (s *Store) preferredFallbackPayload(ctx context.Context, recordTable, recordID, source, incoming string) (string, error) {
+	existing, err := scanFallbackPayload(s.queryRowContext(ctx, `select payload_json from record_sources
+		where record_table = ? and record_id = ? and source = ?`, recordTable, recordID, source))
 	if err != nil {
 		return "", err
 	}
-	incoming = preserveFallbackStructure(recordTable, existing.String, incoming)
-	if fallbackPayloadPreferred(recordTable, existing.String, incoming) {
+	if existing == "" {
 		return incoming, nil
 	}
-	return existing.String, nil
+	incoming = preserveFallbackStructure(recordTable, existing, incoming)
+	if fallbackPayloadPreferred(recordTable, existing, incoming) {
+		return incoming, nil
+	}
+	return existing, nil
 }
 
 func preserveFallbackStructure(recordTable, existing, incoming string) string {
@@ -519,18 +527,14 @@ func (s *Store) PageForSource(ctx context.Context, pageID, source string) (Page,
 		page, err := s.pageByID(ctx, pageID)
 		return page, err == nil, err
 	}
-	var payload sql.NullString
-	err = s.queryRowContext(ctx, `select payload_json from record_sources
+	payload, err := scanFallbackPayload(s.queryRowContext(ctx, `select payload_json from record_sources
 		where record_table = 'page' and record_id = ? and source = ? and alive = 1`,
-		pageID, source).Scan(&payload)
-	if errors.Is(err, sql.ErrNoRows) || !payload.Valid || strings.TrimSpace(payload.String) == "" {
-		return Page{}, false, nil
-	}
-	if err != nil {
+		pageID, source))
+	if err != nil || strings.TrimSpace(payload) == "" {
 		return Page{}, false, err
 	}
 	var page Page
-	if err := json.Unmarshal([]byte(payload.String), &page); err != nil {
+	if err := json.Unmarshal([]byte(payload), &page); err != nil {
 		return Page{}, false, err
 	}
 	return page, true, nil

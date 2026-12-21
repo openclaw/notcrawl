@@ -142,6 +142,10 @@ sync remains the stable integration path.
 
 SQLite is canonical. Markdown is generated output.
 
+When several sources cover a record, the archive keeps fallback copies.
+A missing copy permits normal discovery. A SQLite error while reading a copy
+stops the operation so the stored payload can be recovered.
+
 Store startup must enable WAL, foreign keys, a busy timeout, normal
 synchronous writes, in-memory temp storage, and the crawler query indexes needed
 for common page, collection, comment, raw-record, and sync-state lookups.

@@ -762,3 +762,27 @@ func TestStoreOpenAppliesSQLitePragmasAndPrivateFileMode(t *testing.T) {
 		t.Fatalf("expected busy_timeout=5000, got %d", busyTimeout)
 	}
 }
+
+func TestFallbackPayloadReadErrors(t *testing.T) {
+	st, err := Open(filepath.Join(t.TempDir(), "notcrawl.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ctx := t.Context()
+	if got, err := st.preferredFallbackPayload(ctx, "page", "page1", SourceDesktop, "incoming"); err != nil || got != "incoming" {
+		t.Fatalf("missing fallback returned %q, %v", got, err)
+	}
+	if _, found, err := st.PageForSource(ctx, "page1", SourceDesktop); err != nil || found {
+		t.Fatalf("missing source page returned found=%t, %v", found, err)
+	}
+	if _, err := st.DB().ExecContext(ctx, "alter table record_sources rename column payload_json to unavailable"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.preferredFallbackPayload(ctx, "page", "page1", SourceDesktop, "incoming"); err == nil {
+		t.Error("failed fallback read accepted the incoming payload")
+	}
+	if _, _, err := st.PageForSource(ctx, "page1", SourceDesktop); err == nil {
+		t.Error("failed fallback read reported a missing page")
+	}
+}
