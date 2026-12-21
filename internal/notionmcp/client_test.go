@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -156,7 +157,7 @@ func TestSyncRepairsIncompleteDesktopPages(t *testing.T) {
 	fixture.mu.Lock()
 	fetched := append([]string(nil), fixture.fetched...)
 	fixture.mu.Unlock()
-	if len(fetched) != 2 || !contains(fetched, pages[0].ID) || !contains(fetched, pages[2].ID) {
+	if len(fetched) != 2 || !slices.Contains(fetched, pages[0].ID) || !slices.Contains(fetched, pages[2].ID) {
 		t.Fatalf("unexpected fetches: %#v", fetched)
 	}
 	for _, pageID := range []string{pages[0].ID, pages[2].ID} {
@@ -715,13 +716,4 @@ func writeToolText(w http.ResponseWriter, id any, text string) {
 		"isError": false,
 		"content": []map[string]any{{"type": "text", "text": text}},
 	})
-}
-
-func contains(values []string, want string) bool {
-	for _, value := range values {
-		if value == want {
-			return true
-		}
-	}
-	return false
 }

@@ -43,7 +43,7 @@ func TestPublishCommitsRemovalOfLastMarkdownPage(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(repo, "notes.txt"), []byte("unrelated staged notes"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	runGitForTest(t, repo, "add", "notes.txt")
+	gitOutputForTest(t, repo, "add", "notes.txt")
 	if _, err := Publish(ctx, st, PublishOptions{RepoPath: repo, Commit: true}); err != nil {
 		t.Fatal(err)
 	}

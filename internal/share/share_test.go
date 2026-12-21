@@ -558,8 +558,8 @@ func TestEnsureRepoUpdatesExistingOrigin(t *testing.T) {
 	if err := os.MkdirAll(repo, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	runGitForTest(t, repo, "init")
-	runGitForTest(t, repo, "remote", "add", "origin", "https://example.invalid/old.git")
+	gitOutputForTest(t, repo, "init")
+	gitOutputForTest(t, repo, "remote", "add", "origin", "https://example.invalid/old.git")
 
 	const remote = "https://example.invalid/fresh.git"
 	if err := ensureRepo(ctx, repo, remote, "main"); err != nil {
@@ -575,7 +575,7 @@ func TestEnsureRepoUpdatesExistingOrigin(t *testing.T) {
 func TestPublishWithoutPushDoesNotFetchRemote(t *testing.T) {
 	ctx := context.Background()
 	repo := filepath.Join(t.TempDir(), "repo")
-	runGitForTest(t, t.TempDir(), "init", "-b", "main", repo)
+	gitOutputForTest(t, t.TempDir(), "init", "-b", "main", repo)
 	st, mdDir := snapshotStoreForTest(t, ctx, "Local", "offline snapshot")
 	_, err := Publish(ctx, st, PublishOptions{
 		RepoPath:    repo,
@@ -610,7 +610,7 @@ func TestPublishTagRequiresCommitBeforeWriting(t *testing.T) {
 func TestPublishValidatesTagBeforeRemoteSync(t *testing.T) {
 	ctx := context.Background()
 	repo := filepath.Join(t.TempDir(), "repo")
-	runGitForTest(t, t.TempDir(), "init", "-b", "main", repo)
+	gitOutputForTest(t, t.TempDir(), "init", "-b", "main", repo)
 	st, mdDir := snapshotStoreForTest(t, ctx, "Local", "offline snapshot")
 	_, err := Publish(ctx, st, PublishOptions{
 		RepoPath:    repo,
@@ -665,8 +665,8 @@ func TestPublishReturnsExportCloseErrorWithoutCommitting(t *testing.T) {
 			if err := os.MkdirAll(repo, 0o755); err != nil {
 				t.Fatal(err)
 			}
-			runGitForTest(t, repo, "init", "-b", "main")
-			runGitForTest(t, repo,
+			gitOutputForTest(t, repo, "init", "-b", "main")
+			gitOutputForTest(t, repo,
 				"-c", "commit.gpgsign=false",
 				"-c", "user.name=test",
 				"-c", "user.email=test@example.invalid",
@@ -709,13 +709,13 @@ func TestPublishCommitsOnlyGeneratedSnapshotFiles(t *testing.T) {
 	if err := os.MkdirAll(repo, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	runGitForTest(t, repo, "init", "-b", "main")
+	gitOutputForTest(t, repo, "init", "-b", "main")
 	notes := filepath.Join(repo, "notes.txt")
 	if err := os.WriteFile(notes, []byte("tracked\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	runGitForTest(t, repo, "add", "notes.txt")
-	runGitForTest(t, repo,
+	gitOutputForTest(t, repo, "add", "notes.txt")
+	gitOutputForTest(t, repo,
 		"-c", "commit.gpgsign=false",
 		"-c", "user.name=test",
 		"-c", "user.email=test@example.invalid",
@@ -748,13 +748,13 @@ func TestUpdatePullsExistingOriginWhenRemoteNotConfigured(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
 	remote := filepath.Join(dir, "remote.git")
-	runGitForTest(t, dir, "init", "--bare", remote)
+	gitOutputForTest(t, dir, "init", "--bare", remote)
 
 	seed := filepath.Join(dir, "seed")
 	if err := os.MkdirAll(seed, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	runGitForTest(t, seed, "init", "-b", "main")
+	gitOutputForTest(t, seed, "init", "-b", "main")
 	src, mdDir := snapshotStoreForTest(t, ctx, "Old", "old snapshot")
 	oldSummary, err := Publish(ctx, src, PublishOptions{RepoPath: seed, Remote: remote, MarkdownDir: mdDir, Commit: true, Push: true, Tag: "snapshot/old"})
 	if err != nil {
@@ -767,7 +767,7 @@ func TestUpdatePullsExistingOriginWhenRemoteNotConfigured(t *testing.T) {
 		t.Fatal(err)
 	}
 	local := filepath.Join(dir, "local")
-	runGitForTest(t, dir, "clone", remote, local)
+	gitOutputForTest(t, dir, "clone", remote, local)
 
 	fresh, freshMD := snapshotStoreForTest(t, ctx, "Fresh", "fresh snapshot")
 	if _, err := Publish(ctx, fresh, PublishOptions{RepoPath: seed, Remote: remote, MarkdownDir: freshMD, Commit: true, Push: true, Tag: "snapshot/fresh"}); err != nil {
@@ -832,15 +832,6 @@ func snapshotStoreForTest(t *testing.T, ctx context.Context, title, text string)
 		t.Fatal(err)
 	}
 	return st, mdDir
-}
-
-func runGitForTest(t *testing.T, dir string, args ...string) {
-	t.Helper()
-	cmd := exec.Command("git", args...)
-	cmd.Dir = dir
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, strings.TrimSpace(string(out)))
-	}
 }
 
 func gitOutputForTest(t *testing.T, dir string, args ...string) string {
