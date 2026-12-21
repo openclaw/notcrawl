@@ -2,13 +2,19 @@
 
 ## Unreleased
 
-- Wait seven days before Dependabot proposes routine Go module or GitHub Actions updates.
+## 0.6.15 - 2026-12-21
+
+**Highlights:** Protect archived copies when SQLite reads fail and fix four reachable Go standard-library vulnerabilities.
 
 - Report SQLite errors when reading fallback records so a failed read cannot silently replace or skip a stored copy.
 
 - Build with Go 1.27.5 to fix four reachable standard-library vulnerabilities while retaining the Go 1.27.1 minimum.
 
 - Update CrawlKit to 0.19.1, SQLite to 1.64.0, terminal rendering dependencies, and CodeQL to 4.39.5 while preserving the Go 1.27.1 minimum and SQLite-compatible libc pin. Thanks @dependabot! #258 #259 #260
+
+- Refresh Go support libraries and snapshot checks, and update CodeQL to 4.39.6. Thanks @dependabot! #262 #266
+
+- Wait seven days before Dependabot proposes routine Go module or GitHub Actions updates.
 
 ## 0.6.14 - 2026-12-05
 
