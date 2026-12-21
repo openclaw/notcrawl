@@ -7,42 +7,37 @@ import (
 )
 
 func PreferredPageContentBlocks(blocks []Block, apiBlocksSynced bool) []Block {
-	hasNotionMCP := false
-	for _, block := range blocks {
-		if block.Type == BlockTypeNotionMCPMarkdown {
-			hasNotionMCP = true
-			break
-		}
-	}
-	if !hasNotionMCP {
+	isRepair := func(block Block) bool { return block.Type == BlockTypeNotionMCPMarkdown }
+	if !slices.ContainsFunc(blocks, isRepair) {
 		return blocks
 	}
-	if apiBlocksSynced {
-		out := make([]Block, 0, len(blocks))
-		for _, candidate := range blocks {
-			if candidate.Type != BlockTypeNotionMCPMarkdown {
-				out = append(out, candidate)
-			}
-		}
-		return out
-	}
+	// Use the repair exclusively until the official block walk is complete.
+	useRepair := !apiBlocksSynced
 	var out []Block
+	if apiBlocksSynced {
+		out = make([]Block, 0, len(blocks))
+	}
 	for _, block := range blocks {
-		if block.Type == BlockTypeNotionMCPMarkdown {
+		if isRepair(block) == useRepair {
 			out = append(out, block)
 		}
 	}
 	return out
 }
 
-func SortBlockSiblings(blocks []Block) {
-	slices.SortStableFunc(blocks, func(a, b Block) int {
-		if order := cmp.Compare(a.DisplayOrder, b.DisplayOrder); order != 0 {
-			return order
+// BlockChildren gives search, Markdown and archive readers the same sibling order.
+func BlockChildren(pageID string, blocks []Block) map[string][]Block {
+	children := make(map[string][]Block)
+	for _, block := range blocks {
+		if block.ID != pageID {
+			children[block.ParentID] = append(children[block.ParentID], block)
 		}
-		if created := cmp.Compare(a.CreatedTime, b.CreatedTime); created != 0 {
-			return created
-		}
-		return strings.Compare(a.ID, b.ID)
-	})
+	}
+	for _, siblings := range children {
+		slices.SortStableFunc(siblings, func(a, b Block) int {
+			return cmp.Or(cmp.Compare(a.DisplayOrder, b.DisplayOrder),
+				cmp.Compare(a.CreatedTime, b.CreatedTime), strings.Compare(a.ID, b.ID))
+		})
+	}
+	return children
 }

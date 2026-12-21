@@ -194,7 +194,10 @@ snapshots still contain the complete local Notion database. API and MCP sync
 are unaffected. For a new Desktop-only archive, use separate `db_path`,
 `cache_dir`, and `markdown_dir` settings and disable the API and MCP sources.
 
-Interactive terminal runs check for a newer release once per day. `notcrawl check-update` checks immediately; set `NOTCRAWL_NO_UPDATE_CHECK=1` or `CRAWLKIT_NO_UPDATE_CHECK=1` to disable the passive check.
+Interactive terminal runs and `notcrawl check-update` reuse the daily release
+check. Run `notcrawl check-update --force` to bypass the cache. Set
+`NOTCRAWL_NO_UPDATE_CHECK=1` or `CRAWLKIT_NO_UPDATE_CHECK=1` to disable the
+passive check.
 
 ## Safety model
 

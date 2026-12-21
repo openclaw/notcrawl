@@ -142,6 +142,10 @@ sync remains the stable integration path.
 
 SQLite is canonical. Markdown is generated output.
 
+When several sources cover a record, the archive keeps fallback copies.
+A missing copy permits normal discovery. A SQLite error while reading a copy
+stops the operation so the stored payload can be recovered.
+
 Store startup must enable WAL, foreign keys, a busy timeout, normal
 synchronous writes, in-memory temp storage, and the crawler query indexes needed
 for common page, collection, comment, raw-record, and sync-state lookups.
@@ -221,8 +225,9 @@ pages/**/*.md
 `publish` writes a snapshot and optionally commits/pushes it. `--tag` attaches
 an immutable Git checkpoint to the resulting commit.
 
-`subscribe` clones a snapshot repo, writes reader config, and imports data into
-SQLite without requiring Notion credentials.
+`subscribe` fetches the selected branch into the share checkout and imports
+the snapshot into SQLite without requiring Notion credentials. Command-line
+overrides apply to that invocation. Set `[share]` in the config to persist them.
 
 `update` pulls the latest snapshot and imports it. `update --ref REF` reads the
 manifest and table objects at a tag, commit, or branch without changing the

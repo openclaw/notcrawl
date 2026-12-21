@@ -113,13 +113,10 @@ func (e Exporter) referenceLabels(ctx context.Context) (ReferenceLabels, error) 
 func propertyColumns(collection store.Collection, pages []store.Page) []exportColumn {
 	seenKeys := map[string]bool{}
 	seenHeaders := map[string]bool{"page_id": true, "page_title": true, "url": true}
-	var cols []exportColumn
-	for _, prop := range schemaProperties(collection.SchemaJSON) {
-		if !seenKeys[prop.Key] {
-			seenKeys[prop.Key] = true
-			prop.Header = uniqueHeader(prop.Header, prop.Key, seenHeaders)
-			cols = append(cols, prop)
-		}
+	cols := schemaProperties(collection.SchemaJSON)
+	for i, prop := range cols {
+		seenKeys[prop.Key] = true
+		cols[i].Header = uniqueHeader(prop.Header, prop.Key, seenHeaders)
 	}
 	var extras []exportColumn
 	for _, page := range pages {
@@ -142,15 +139,13 @@ func schemaProperties(raw string) []exportColumn {
 	var title []exportColumn
 	var rest []exportColumn
 	for key, value := range props {
-		m, ok := value.(map[string]any)
+		m, _ := value.(map[string]any)
 		header := key
-		if ok {
-			if name, ok := m["name"].(string); ok && strings.TrimSpace(name) != "" {
-				header = name
-			}
+		if name, _ := m["name"].(string); strings.TrimSpace(name) != "" {
+			header = name
 		}
 		prop := exportColumn{Key: key, Header: header}
-		if ok && m["type"] == "title" {
+		if m["type"] == "title" {
 			title = append(title, prop)
 			continue
 		}

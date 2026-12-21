@@ -10,9 +10,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/openclaw/notcrawl/internal/store"
@@ -86,10 +87,6 @@ func ImportWithOptions(ctx context.Context, st *store.Store, repoPath string, op
 	return result, nil
 }
 
-type sqlExecer interface {
-	ExecContext(context.Context, string, ...any) (sql.Result, error)
-}
-
 var importPrimaryKeys = map[string][]string{
 	"spaces":         {"id"},
 	"users":          {"id"},
@@ -141,7 +138,7 @@ func importTable(ctx context.Context, st *store.Store, db *sql.Tx, path, table s
 			}
 		}
 		var previous map[string]any
-		if opts.RetainRevisions && !opts.Restore && tableRetainsRevisions(table) {
+		if opts.RetainRevisions && !opts.Restore && slices.Contains(revisionTables, table) {
 			previous, _, err = existingImportRow(ctx, db, table, row)
 			if err != nil {
 				return count, revisions, err
@@ -152,20 +149,12 @@ func importTable(ctx context.Context, st *store.Store, db *sql.Tx, path, table s
 				return count, revisions, err
 			}
 		} else {
-			cols := make([]string, 0, len(row))
-			for col := range row {
-				cols = append(cols, col)
+			cols := slices.Sorted(maps.Keys(row))
+			args := make([]any, len(cols))
+			for i, col := range cols {
+				args[i] = row[col]
 			}
-			sort.Strings(cols)
-			args := make([]any, 0, len(cols))
-			holders := make([]string, 0, len(cols))
-			quotedCols := make([]string, 0, len(cols))
-			for _, col := range cols {
-				quotedCols = append(quotedCols, quoteIdent(col))
-				holders = append(holders, "?")
-				args = append(args, row[col])
-			}
-			stmt, err := importInsertStatement(table, cols, quotedCols, holders, opts.Restore)
+			stmt, err := importInsertStatement(table, cols, opts.Restore)
 			if err != nil {
 				return count, revisions, err
 			}
@@ -220,8 +209,13 @@ func decodeImportRow(data []byte) (map[string]any, error) {
 	return row, nil
 }
 
-func importInsertStatement(table string, cols, quotedCols, holders []string, restore bool) (string, error) {
-	base := fmt.Sprintf("insert into %s(%s) values(%s)", quoteIdent(table), strings.Join(quotedCols, ","), strings.Join(holders, ","))
+func importInsertStatement(table string, cols []string, restore bool) (string, error) {
+	quoted := make([]string, len(cols))
+	for i, col := range cols {
+		quoted[i] = quoteIdent(col)
+	}
+	holders := strings.TrimSuffix(strings.Repeat("?,", len(cols)), ",")
+	base := fmt.Sprintf("insert into %s(%s) values(%s)", quoteIdent(table), strings.Join(quoted, ","), holders)
 	if restore {
 		return base, nil
 	}
@@ -229,26 +223,26 @@ func importInsertStatement(table string, cols, quotedCols, holders []string, res
 	if !ok {
 		return "", fmt.Errorf("missing import key for table %q", table)
 	}
-	keySet := make(map[string]bool, len(keys))
 	quotedKeys := make([]string, 0, len(keys))
 	for _, key := range keys {
-		keySet[key] = true
 		quotedKeys = append(quotedKeys, quoteIdent(key))
 	}
 	updates := make([]string, 0, len(cols)-len(keys))
-	for _, col := range cols {
-		if !keySet[col] {
-			if table == "record_sources" && col == "payload_json" {
-				updates = append(updates, `"payload_json" = case when excluded."alive" = 0 then null else coalesce(excluded."payload_json", "record_sources"."payload_json") end`)
-			} else {
-				updates = append(updates, quoteIdent(col)+" = excluded."+quoteIdent(col))
-			}
+	for i, col := range cols {
+		if slices.Contains(keys, col) {
+			continue
+		}
+		if table == "record_sources" && col == "payload_json" {
+			updates = append(updates, `"payload_json" = case when excluded."alive" = 0 then null else coalesce(excluded."payload_json", "record_sources"."payload_json") end`)
+		} else {
+			updates = append(updates, quoted[i]+" = excluded."+quoted[i])
 		}
 	}
+	base += " on conflict(" + strings.Join(quotedKeys, ",") + ") do "
 	if len(updates) == 0 {
-		return base + " on conflict(" + strings.Join(quotedKeys, ",") + ") do nothing", nil
+		return base + "nothing", nil
 	}
-	return base + " on conflict(" + strings.Join(quotedKeys, ",") + ") do update set " + strings.Join(updates, ","), nil
+	return base + "update set " + strings.Join(updates, ","), nil
 }
 
 func preserveLocalTombstone(ctx context.Context, db *sql.Tx, table string, row map[string]any) (bool, error) {
@@ -346,38 +340,24 @@ func rowBool(row map[string]any, key string) bool {
 	return rowInt64(row, key) != 0
 }
 
-func rebuildRecordSources(ctx context.Context, db sqlExecer) error {
-	for _, stmt := range []string{
-		`insert or ignore into record_sources(
+var sourceTables = map[string]string{"page": "pages", "block": "blocks", "comment": "comments"}
+
+func rebuildRecordSources(ctx context.Context, db *sql.Tx) error {
+	for kind, table := range sourceTables {
+		if _, err := db.ExecContext(ctx, `insert or ignore into record_sources(
 			record_table, record_id, source, synced_at, alive, deleted_at, deletion_source, deletion_reason)
-			select 'page', id, source, synced_at, alive,
+			select ?, id, source, synced_at, alive,
 				case when alive = 0 then synced_at end,
 				case when alive = 0 then source end,
 				case when alive = 0 then 'snapshot-legacy-tombstone' end
-			from pages`,
-		`insert or ignore into record_sources(
-			record_table, record_id, source, synced_at, alive, deleted_at, deletion_source, deletion_reason)
-			select 'block', id, source, synced_at, alive,
-				case when alive = 0 then synced_at end,
-				case when alive = 0 then source end,
-				case when alive = 0 then 'snapshot-legacy-tombstone' end
-			from blocks`,
-		`insert or ignore into record_sources(
-			record_table, record_id, source, synced_at, alive, deleted_at, deletion_source, deletion_reason)
-			select 'comment', id, source, synced_at, alive,
-				case when alive = 0 then synced_at end,
-				case when alive = 0 then source end,
-				case when alive = 0 then 'snapshot-legacy-tombstone' end
-			from comments`,
-	} {
-		if _, err := db.ExecContext(ctx, stmt); err != nil {
+			from `+quoteIdent(table), kind); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func normalizeImportedTombstones(ctx context.Context, db sqlExecer) error {
+func normalizeImportedTombstones(ctx context.Context, db *sql.Tx) error {
 	_, err := db.ExecContext(ctx, `update record_sources set
 		deleted_at = coalesce(deleted_at, synced_at),
 		deletion_source = coalesce(deletion_source, source),
@@ -386,12 +366,8 @@ func normalizeImportedTombstones(ctx context.Context, db sqlExecer) error {
 	return err
 }
 
-func reconcileImportedAlive(ctx context.Context, db sqlExecer) error {
-	for recordTable, table := range map[string]string{
-		"page":    "pages",
-		"block":   "blocks",
-		"comment": "comments",
-	} {
+func reconcileImportedAlive(ctx context.Context, db *sql.Tx) error {
+	for recordTable, table := range sourceTables {
 		if _, err := db.ExecContext(ctx, `update `+quoteIdent(table)+` set alive = exists(
 			select 1 from record_sources
 			where record_table = ? and record_id = `+quoteIdent(table)+`.id and alive = 1

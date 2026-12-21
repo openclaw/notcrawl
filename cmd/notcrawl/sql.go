@@ -54,12 +54,12 @@ func printRows(w io.Writer, rows *sql.Rows) error {
 		return err
 	}
 	fmt.Fprintln(w, strings.Join(cols, "\t"))
+	values := make([]any, len(cols))
+	ptrs := make([]any, len(cols))
+	for i := range values {
+		ptrs[i] = &values[i]
+	}
 	for rows.Next() {
-		values := make([]any, len(cols))
-		ptrs := make([]any, len(cols))
-		for i := range values {
-			ptrs[i] = &values[i]
-		}
 		if err := rows.Scan(ptrs...); err != nil {
 			return err
 		}
@@ -69,7 +69,7 @@ func printRows(w io.Writer, rows *sql.Rows) error {
 			}
 			switch x := value.(type) {
 			case nil:
-				fmt.Fprint(w, "")
+				continue
 			case []byte:
 				fmt.Fprint(w, string(x))
 			default:

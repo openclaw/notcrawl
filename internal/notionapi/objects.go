@@ -10,32 +10,25 @@ import (
 type obj map[string]any
 
 func (o obj) string(key string) string {
-	if v, ok := o[key].(string); ok {
-		return v
-	}
-	return ""
+	v, _ := o[key].(string)
+	return v
 }
 
 func (o obj) bool(key string) bool {
-	if v, ok := o[key].(bool); ok {
-		return v
-	}
-	return false
+	v, _ := o[key].(bool)
+	return v
 }
 
 func (o obj) mapObj(key string) obj {
-	if v, ok := o[key].(map[string]any); ok {
-		return obj(v)
-	}
-	return nil
+	v, _ := o[key].(map[string]any)
+	return v
 }
 
 func userName(u obj) string {
 	if name := u.string("name"); name != "" {
 		return name
 	}
-	person := u.mapObj("person")
-	return person.string("email")
+	return userEmail(u)
 }
 
 func userEmail(u obj) string {
@@ -78,17 +71,6 @@ func parseTimeMS(s string) int64 {
 }
 
 func asSlice(v any) []any {
-	if s, ok := v.([]any); ok {
-		return s
-	}
-	return nil
-}
-
-func firstNonEmpty(values ...string) string {
-	for _, value := range values {
-		if value != "" {
-			return value
-		}
-	}
-	return ""
+	s, _ := v.([]any)
+	return s
 }

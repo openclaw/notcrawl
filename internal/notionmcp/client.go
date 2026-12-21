@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 
@@ -186,9 +187,7 @@ func (c Client) candidates(
 			if remaining <= 0 {
 				break
 			}
-			if remaining < pageSize {
-				pageSize = remaining
-			}
+			pageSize = min(pageSize, remaining)
 		}
 		results, err := gateway.searchPages(ctx, tools.Search, query, pageSize)
 		if err != nil {
@@ -275,10 +274,8 @@ func automaticCandidates(ctx context.Context, st *store.Store, existing map[stri
 		}
 
 		source := store.SourceDesktop
-		forceRepair := false
 		if apiLive {
 			source = store.SourceAPI
-			forceRepair = true
 		}
 		page, ok, err := st.PageForSource(ctx, canonicalPage.ID, source)
 		if err != nil {
@@ -298,30 +295,20 @@ func automaticCandidates(ctx context.Context, st *store.Store, existing map[stri
 		if synced && previousCursor == cursor {
 			continue
 		}
-		if forceRepair {
-			out = append(out, pageCandidate{ID: page.ID, FetchRef: page.ID, Page: page, Cursor: cursor})
-			continue
-		}
-		hasBody := false
-		for _, block := range blocks {
-			if block.ID != page.ID && block.Source == source {
-				hasBody = true
-				break
+		// A live API source reaching this point has an incomplete block walk.
+		needsRepair := apiLive || !slices.ContainsFunc(blocks, func(b store.Block) bool {
+			return b.ID != page.ID && b.Source == source
+		})
+		if !needsRepair {
+			coverage, err := st.PageBlockCoverage(ctx, page.ID)
+			if err != nil {
+				return nil, err
 			}
+			needsRepair = coverage.Missing > 0
 		}
-		if !hasBody {
+		if needsRepair {
 			out = append(out, pageCandidate{ID: page.ID, FetchRef: page.ID, Page: page, Cursor: cursor})
-			continue
-		}
-		coverage, err := st.PageBlockCoverage(ctx, page.ID)
-		if err != nil {
-			return nil, err
-		}
-		if coverage.Missing > 0 {
-			out = append(out, pageCandidate{ID: page.ID, FetchRef: page.ID, Page: page, Cursor: cursor})
-			continue
-		}
-		if synced {
+		} else if synced {
 			if err := retireRepair(ctx, st, page.ID); err != nil {
 				return nil, err
 			}
