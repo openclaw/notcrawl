@@ -2,7 +2,13 @@
 
 ## Unreleased
 
+## 0.7.2 - 2026-12-22
+
+**Highlights:** Fixed a data loss bug in v0.5.4 through v0.7.1. `subscribe --restore REMOTE --help` or `update --restore --ref ""` could delete local pages missing from the snapshot.
+
 - Handle help before running any command and reject missing or blank values. Previously, asking for help during `subscribe --restore` or passing a blank `update --restore --ref` could delete local pages absent from the snapshot.
+- In scripts, omit unused options instead of passing empty values. For example, omit `--ref` to use the current snapshot. Unexpected extra arguments now fail.
+- Pass an explicit remote to `notcrawl subscribe [flags] REMOTE` even when `share.remote` is set. Use `notcrawl update` to refresh an existing checkout. Automation metadata no longer lists bare `subscribe`.
 
 ## 0.7.1 - 2026-12-22
 
