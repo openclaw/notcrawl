@@ -132,13 +132,17 @@ The main commands are:
 | `subscribe` / `update` | Merge current or historical git share snapshots |
 | `metadata` / `status --json` / `doctor --json` | Emit crawlkit control data for automation |
 
-Run `notcrawl --help` for the full command summary or `notcrawl COMMAND --help` for usage without running the command.
+Run `notcrawl --help` for the command summary or `notcrawl help COMMAND` for command usage. Anywhere before `--`, `--help` or `-h` shows help without loading the config or running the command, even after a target or in place of a missing value.
 
-`sql` accepts one SELECT, WITH, or PRAGMA statement and opens the archive read-only. Leading comments, multiline queries, and quoted punctuation are supported. It never creates or migrates the archive; run `sync` first to prepare a new archive or upgrade an older schema.
+Put global options such as `--config` and `--db` before the command. Supply nonblank values and targets. Omit unused options instead of passing empty strings. Use `--message=--help` for a value starting with a dash, or `--` before a literal positional argument, as in `notcrawl search -- help`.
+
+`sql` accepts one SELECT, WITH, or PRAGMA statement and opens the archive read-only. Leading comments, multiline queries, and quoted punctuation are supported. For a leading SQL line comment, include the comment marker inside the quoted query. A separate `--` before a complete query is a CLI separator. It never creates or migrates the archive; run `sync` first to prepare a new archive or upgrade an older schema.
 
 ## Share an archive
 
 Git share mode publishes compressed JSONL table snapshots and normalized Markdown. Another machine can subscribe and search the archive without Notion credentials.
+
+Pass the remote explicitly to `notcrawl subscribe [flags] REMOTE`, even if you have configured `share.remote`. Automation metadata omits `subscribe` because it cannot supply the remote. To refresh an existing checkout, use `notcrawl update`. Omit `--ref` for the current snapshot or supply a nonblank tag, commit, or branch for a historical snapshot.
 
 `publish --tag NAME` creates an immutable checkpoint. `subscribe` and `update` merge snapshots without deleting local-only rows by default; `--restore` requests exact replacement, and `--retain-revisions` saves replaced local payloads. Snapshot imports preserve signed 64-bit integer literals exactly, including ordering values above 2^53; out-of-range integer literals fail the import without changing the archive. Decimal and exponent notation retain floating-point behavior.
 

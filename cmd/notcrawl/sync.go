@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"log/slog"
@@ -19,27 +18,25 @@ import (
 	"github.com/openclaw/notcrawl/internal/store"
 )
 
-func runSync(ctx context.Context, stdout, stderr io.Writer, cfg config.Config, args []string) (err error) {
-	fs := flag.NewFlagSet("sync", flag.ContinueOnError)
-	fs.SetOutput(stderr)
-	source := fs.String("source", "all", "source: desktop, api, notion-mcp, all")
-	jsonOutput := fs.Bool("json", false, "emit source health as JSON")
-	full := fs.Bool("full", false, "refetch unchanged API page content")
-	verbose := fs.Bool("verbose", false, "write redacted sync diagnostics to stderr")
-	limit := fs.Int("limit", cfg.Notion.MCP.MaxPages, "maximum Notion MCP pages to fetch; 0 means unlimited")
-	var pageIDs, queries stringListFlag
-	fs.Var(&pageIDs, "page", "Notion page ID or URL to fetch; repeatable")
-	fs.Var(&queries, "query", "targeted Notion workspace query; repeatable, maximum 25 results each")
-	if err := parseFlags(fs, args, stdout); err != nil {
-		return err
+type syncArgs struct {
+	Source  string   `default:"all" help:"Source, desktop, api, notion-mcp or all."`
+	JSON    bool     `name:"json" help:"Emit source health as JSON."`
+	Full    bool     `help:"Refetch unchanged API page content."`
+	Verbose bool     `help:"Write redacted sync diagnostics to stderr."`
+	Limit   *int     `help:"Maximum Notion MCP pages to fetch, 0 means unlimited."`
+	Page    []string `sep:"none" help:"Notion page ID or URL to fetch, repeatable."`
+	Query   []string `sep:"none" help:"Targeted Notion workspace query, repeatable, maximum 25 results each."`
+}
+
+func runSync(ctx context.Context, stdout, stderr io.Writer, cfg config.Config, args syncArgs) (err error) {
+	limit := cfg.Notion.MCP.MaxPages
+	if args.Limit != nil {
+		limit = *args.Limit
 	}
-	if fs.NArg() != 0 {
-		return fmt.Errorf("sync takes flags only")
-	}
-	if *source != "notion-mcp" && (len(pageIDs) > 0 || len(queries) > 0 || *limit != cfg.Notion.MCP.MaxPages) {
+	if args.Source != "notion-mcp" && (len(args.Page) > 0 || len(args.Query) > 0 || limit != cfg.Notion.MCP.MaxPages) {
 		return fmt.Errorf("--page, --query, and --limit apply only to --source notion-mcp")
 	}
-	trace := newSyncTrace(stderr, *verbose)
+	trace := newSyncTrace(stderr, args.Verbose)
 	defer func() { err = trace.finish(err) }()
 	trace.start("archive")
 	st, err := store.Open(cfg.DBPath)
@@ -49,14 +46,14 @@ func runSync(ctx context.Context, stdout, stderr io.Writer, cfg config.Config, a
 	defer st.Close()
 	trace.done()
 	progressOutput := stderr
-	if *verbose {
+	if args.Verbose {
 		progressOutput = io.Discard
 	}
 	tracker := progress.New(progressLogger(progressOutput), progress.Options{
 		Name:  "sync",
 		Unit:  "stages",
-		Total: int64(syncStageTotal(*source, cfg)),
-		Attrs: []any{"source", *source},
+		Total: int64(syncStageTotal(args.Source, cfg)),
+		Attrs: []any{"source", args.Source},
 	})
 	completed := int64(0)
 	defer func() {
@@ -64,8 +61,8 @@ func runSync(ctx context.Context, stdout, stderr io.Writer, cfg config.Config, a
 			tracker.Finish(err)
 		}
 	}()
-	sources := []string{*source}
-	if *source == "all" {
+	sources := []string{args.Source}
+	if args.Source == "all" {
 		sources = nil
 		if cfg.Notion.Desktop.Enabled {
 			sources = append(sources, "desktop")
@@ -82,13 +79,13 @@ func runSync(ctx context.Context, stdout, stderr io.Writer, cfg config.Config, a
 		case "desktop":
 			trace.start("desktop")
 			s, err := notiondesktop.Ingest(ctx, st, cfg.Notion.Desktop.Path, cfg.CacheDir, cfg.Notion.Desktop.SpaceIDs)
-			if errors.Is(err, notiondesktop.ErrUnavailable) && *source == "all" {
+			if errors.Is(err, notiondesktop.ErrUnavailable) && args.Source == "all" {
 				// An explicit --source desktop fails loudly; the default all-source
 				// sync keeps working on machines without Notion Desktop.
 				fmt.Fprintln(stderr, "desktop: notion.db not found, skipped")
 				completed++
 				trace.done("pages", 0, "blocks", 0, "collections", 0, "comments", 0)
-				if *jsonOutput {
+				if args.JSON {
 					if err := writeSourceHealth(stdout, map[string]any{"source": "desktop", "available": false, "skipped": true, "reason": "notion.db not found"}); err != nil {
 						return err
 					}
@@ -104,7 +101,7 @@ func runSync(ctx context.Context, stdout, stderr io.Writer, cfg config.Config, a
 			completed++
 			tracker.Set(completed, "phase", "desktop", "pages", s.Pages, "blocks", s.Blocks, "collections", s.Collections)
 			trace.done("pages", s.Pages, "blocks", s.Blocks, "collections", s.Collections, "comments", s.Comments)
-			if *jsonOutput {
+			if args.JSON {
 				if err := writeSourceHealth(stdout, map[string]any{
 					"source": "desktop", "available": s.Source.Available, "pages": s.Pages, "blocks": s.Blocks,
 					"teams": s.Teams, "collections": s.Collections, "comments": s.Comments,
@@ -122,7 +119,7 @@ func runSync(ctx context.Context, stdout, stderr io.Writer, cfg config.Config, a
 				Version: cfg.Notion.API.Version,
 				Token:   cfg.APIToken(),
 				Trace:   trace.apiLogger(),
-				Full:    *full,
+				Full:    args.Full,
 			}.Sync(ctx, st)
 			if err != nil {
 				return err
@@ -130,10 +127,10 @@ func runSync(ctx context.Context, stdout, stderr io.Writer, cfg config.Config, a
 			completed++
 			tracker.Set(completed, "phase", "api", "pages", s.Pages, "databases", s.Databases, "blocks", s.Blocks)
 			trace.done("users", s.Users, "pages", s.Pages, "databases", s.Databases, "database_rows", s.DatabaseRows, "blocks", s.Blocks, "comments", s.Comments, "warnings", len(s.Warnings))
-			if !*verbose {
+			if !args.Verbose {
 				writeSyncWarnings(stderr, s.Warnings)
 			}
-			if *jsonOutput {
+			if args.JSON {
 				if err := writeSourceHealth(stdout, map[string]any{
 					"source": "api", "available": true, "pages": s.Pages, "blocks": s.Blocks, "users": s.Users,
 					"databases": s.Databases, "database_rows": s.DatabaseRows, "warnings": len(s.Warnings),
@@ -151,17 +148,17 @@ func runSync(ctx context.Context, stdout, stderr io.Writer, cfg config.Config, a
 			}
 		case "notion-mcp":
 			trace.start("notion-mcp")
-			s, err := syncNotionMCP(ctx, st, cfg, notionmcp.SyncOptions{PageIDs: pageIDs, Queries: queries, Limit: *limit})
+			s, err := syncNotionMCP(ctx, st, cfg, notionmcp.SyncOptions{PageIDs: args.Page, Queries: args.Query, Limit: limit})
 			if err != nil {
 				return err
 			}
 			completed++
 			tracker.Set(completed, "phase", "notion-mcp", "candidates", s.Candidates, "pages", s.Pages, "failed", s.Failed)
 			trace.done("candidates", s.Candidates, "pages", s.Pages, "empty", s.EmptyPages, "failed", s.Failed, "warnings", len(s.Warnings))
-			if !*verbose {
+			if !args.Verbose {
 				writeSyncWarnings(stderr, s.Warnings)
 			}
-			if *jsonOutput {
+			if args.JSON {
 				if err := writeSourceHealth(stdout, map[string]any{
 					"source": "notion-mcp", "available": true, "candidates": s.Candidates, "pages": s.Pages,
 					"empty": s.EmptyPages, "failed": s.Failed, "warnings": len(s.Warnings),
@@ -172,7 +169,7 @@ func runSync(ctx context.Context, stdout, stderr io.Writer, cfg config.Config, a
 				fmt.Fprintf(stdout, "notion-mcp: candidates=%d pages=%d empty=%d failed=%d\n", s.Candidates, s.Pages, s.EmptyPages, s.Failed)
 			}
 		default:
-			return fmt.Errorf("unknown source %q", *source)
+			return fmt.Errorf("unknown source %q", args.Source)
 		}
 	}
 
@@ -239,15 +236,4 @@ func syncStageTotal(source string, cfg config.Config) int {
 	default:
 		return 0
 	}
-}
-
-type stringListFlag []string
-
-func (f *stringListFlag) String() string {
-	return strings.Join(*f, ",")
-}
-
-func (f *stringListFlag) Set(value string) error {
-	*f = append(*f, value)
-	return nil
 }

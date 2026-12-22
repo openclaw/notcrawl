@@ -10,11 +10,7 @@ import (
 	"github.com/openclaw/notcrawl/internal/store"
 )
 
-func runSearch(ctx context.Context, stdout io.Writer, cfg config.Config, args []string) error {
-	var parsed notcrawlSearchArgs
-	if err := parseKongArgs(&parsed, normalizeSingleDashLongFlags(args, "limit"), "notcrawl search", stdout, io.Discard); err != nil {
-		return err
-	}
+func runSearch(ctx context.Context, stdout io.Writer, cfg config.Config, parsed notcrawlSearchArgs) error {
 	if parsed.Limit <= 0 {
 		return fmt.Errorf("search --limit must be positive")
 	}
@@ -40,13 +36,4 @@ type notcrawlSearchArgs struct {
 
 func searchField(s string) string {
 	return strings.Join(strings.Fields(s), " ")
-}
-
-func printSearchUsage(w io.Writer) {
-	fmt.Fprint(w, `Usage of search:
-  notcrawl search [--limit N] QUERY
-
-Flags:
-  --limit N   maximum results (default 20)
-`)
 }

@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -19,43 +18,22 @@ import (
 
 const tuiPagePreviewMax = 40
 
-func runTUI(ctx context.Context, stdout io.Writer, cfg config.Config, args []string) error {
-	fs := flag.NewFlagSet("tui", flag.ContinueOnError)
-	fs.SetOutput(os.Stderr)
-	fs.Usage = func() {
-		_, _ = fmt.Fprintln(fs.Output(), "Usage of tui:")
-		fs.PrintDefaults()
-		_, _ = fmt.Fprintln(fs.Output())
-		_, _ = fmt.Fprintln(fs.Output(), tui.ControlsHelp())
-	}
-	if hasHelpArg(args) {
-		fs.SetOutput(stdout)
-	}
-	limit := fs.Int("limit", 200, "maximum rows to load")
-	kind := fs.String("kind", "all", "rows to browse: all, pages, databases")
-	jsonOut := fs.Bool("json", false, "print browser rows as JSON instead of opening the terminal UI")
-	if len(args) == 1 && args[0] == "help" {
-		fs.Usage()
-		return nil
-	}
-	if err := fs.Parse(args); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return nil
-		}
-		return err
-	}
-	if fs.NArg() != 0 {
-		return fmt.Errorf("tui takes flags only")
-	}
-	if *limit <= 0 {
+type tuiArgs struct {
+	Limit int    `default:"200" help:"Maximum rows to load."`
+	Kind  string `default:"all" help:"Rows to browse, all, pages or databases."`
+	JSON  bool   `name:"json" help:"Print browser rows as JSON instead of opening the terminal UI."`
+}
+
+func runTUI(ctx context.Context, stdout io.Writer, cfg config.Config, args tuiArgs) error {
+	if args.Limit <= 0 {
 		return fmt.Errorf("tui --limit must be positive")
 	}
-	rows, err := tuiRows(ctx, cfg, *kind, *limit)
+	rows, err := tuiRows(ctx, cfg, args.Kind, args.Limit)
 	if err != nil {
 		return err
 	}
 	refreshRows := func(ctx context.Context) ([]tui.Row, error) {
-		return tuiRows(ctx, cfg, *kind, *limit)
+		return tuiRows(ctx, cfg, args.Kind, args.Limit)
 	}
 	source, location := tui.SourceLocal, cfg.DBPath
 	if strings.TrimSpace(cfg.Share.Remote) != "" {
@@ -67,7 +45,7 @@ func runTUI(ctx context.Context, stdout io.Writer, cfg config.Config, args []str
 		EmptyMessage:   "notcrawl has no local pages or databases yet",
 		Rows:           rows,
 		Refresh:        refreshRows,
-		JSON:           *jsonOut,
+		JSON:           args.JSON,
 		Layout:         tui.LayoutDocument,
 		SourceKind:     source,
 		SourceLocation: location,
@@ -93,7 +71,7 @@ func tuiRows(ctx context.Context, cfg config.Config, kind string, limit int) ([]
 	collectionNames := collectionNameMap(collections)
 	var rows []tui.Row
 	switch filter := strings.ToLower(strings.TrimSpace(kind)); filter {
-	case "", "all", "pages", "page":
+	case "all", "pages", "page":
 		pages, err := st.Pages(ctx)
 		if err != nil {
 			return nil, err
@@ -101,7 +79,7 @@ func tuiRows(ctx context.Context, cfg config.Config, kind string, limit int) ([]
 		blockParents, _ := st.BlockParents(ctx)
 		previews := pagePreviews(ctx, st, pages[:min(limit, len(pages))])
 		rows = append(rows, pageTUIRows(pages, limit, pageTitles, collectionNames, spaceNames, blockParents, previews)...)
-		if filter == "" || filter == "all" {
+		if filter == "all" {
 			rows = append(rows, collectionTUIRows(collections, min(limit, 50), pageTitles, collectionNames, spaceNames)...)
 		}
 	case "databases", "database", "collections", "collection":

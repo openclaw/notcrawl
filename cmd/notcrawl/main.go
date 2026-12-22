@@ -2,8 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -21,122 +19,69 @@ func main() {
 }
 
 func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
-	err := runCommand(ctx, args, stdout, stderr)
-	if errors.Is(err, flag.ErrHelp) {
-		return nil
-	}
-	return err
-}
-
-func runCommand(ctx context.Context, args []string, stdout, stderr io.Writer) error {
-	if len(args) == 0 || rootHelpRequested(args, "config", "db") {
-		printHelp(stdout)
-		return nil
-	}
-	var global notcrawlRootArgs
-	if err := parseKongArgs(&global, args, "notcrawl", stdout, stderr); err != nil {
+	var cli cliArgs
+	cmd, err := parseArgs(&cli, args, stdout)
+	if err != nil || cmd == "" {
 		return err
 	}
-	if global.Version {
+	switch cmd {
+	case "version":
 		fmt.Fprintln(stdout, version)
 		return nil
-	}
-	rest := global.Args
-	if len(rest) == 0 || rest[0] == "help" || rest[0] == "--help" || rest[0] == "-h" {
-		printHelp(stdout)
-		return nil
-	}
-	cmd := rest[0]
-	cmdArgs := rest[1:]
-	help := commandHelpRequested(cmdArgs)
-	if help {
-		switch cmd {
-		case "version", "metadata", "report", "tap", "export-md", "databases":
-			fmt.Fprintf(stdout, "Usage of %s:\n  notcrawl [global flags] %s\n", cmd, cmd)
-			return nil
-		}
-	}
-	if cmd == "version" {
-		fmt.Fprintln(stdout, version)
-		return nil
-	}
-	if cmd == "check-update" {
-		return runCheckUpdate(ctx, stdout, stderr, cmdArgs)
-	}
-	if cmd == "metadata" {
+	case "check-update":
+		return runCheckUpdate(ctx, stdout, cli.CheckUpdate.JSON, cli.CheckUpdate.Force)
+	case "metadata":
 		return runMetadata(stdout)
-	}
-	if cmd == "init" {
-		if hasHelpArg(cmdArgs) {
-			printInitUsage(stdout)
-			return nil
-		}
-		path, err := config.WriteStarter(global.Config)
+	case "init":
+		path, err := config.WriteStarter(cli.Config)
 		if err != nil {
 			return err
 		}
 		fmt.Fprintf(stdout, "wrote %s\n", path)
 		return nil
 	}
-	if cmd == "tui" && hasHelpArg(cmdArgs) {
-		return runTUI(ctx, stdout, config.Config{}, []string{"--help"})
+	maybeNotifyRelease(ctx, stderr, args)
+	cfg, err := config.Load(cli.Config)
+	if err != nil {
+		return err
 	}
-	if cmd == "search" && hasHelpArg(cmdArgs) {
-		printSearchUsage(stdout)
-		return nil
-	}
-	if cmd == "sql" && hasHelpArg(cmdArgs) {
-		printSQLUsage(stdout)
-		return nil
-	}
-	var cfg config.Config
-	if help {
-		cfg = config.Default()
-	} else {
-		maybeNotifyRelease(ctx, stderr, rest)
-		var err error
-		cfg, err = config.Load(global.Config)
+	if cli.DB != "" {
+		cfg.DBPath, err = config.ExpandPath(cli.DB)
 		if err != nil {
 			return err
-		}
-		if global.DB != "" {
-			cfg.DBPath, err = config.ExpandPath(global.DB)
-			if err != nil {
-				return err
-			}
 		}
 	}
 	switch cmd {
 	case "doctor":
-		return runDoctor(ctx, stdout, cfg, cmdArgs)
+		return runDoctor(ctx, stdout, cfg)
 	case "status":
-		return runStatus(ctx, stdout, cfg, cmdArgs)
+		return runStatus(ctx, stdout, cfg, cli.Status.JSON)
 	case "report":
 		return runReport(ctx, stdout, cfg)
 	case "maintain":
-		return runMaintain(ctx, stdout, cfg, cmdArgs)
+		return runMaintain(ctx, stdout, cfg, cli.Maintain.Vacuum)
 	case "sync":
-		return runSync(ctx, stdout, stderr, cfg, cmdArgs)
+		return runSync(ctx, stdout, stderr, cfg, cli.Sync)
 	case "tap":
-		return runSync(ctx, stdout, stderr, cfg, []string{"--source", "desktop"})
+		return runSync(ctx, stdout, stderr, cfg, syncArgs{Source: "desktop"})
 	case "export-md":
 		return runExportMarkdown(ctx, stdout, cfg)
 	case "databases":
 		return runDatabases(ctx, stdout, cfg)
 	case "export-db":
-		return runExportDatabase(ctx, stdout, cfg, cmdArgs)
+		return runExportDatabase(ctx, stdout, cfg, cli.ExportDB)
 	case "search":
-		return runSearch(ctx, stdout, cfg, cmdArgs)
+		return runSearch(ctx, stdout, cfg, cli.Search)
 	case "tui":
-		return runTUI(ctx, stdout, cfg, cmdArgs)
+		return runTUI(ctx, stdout, cfg, cli.TUI)
 	case "sql":
-		return runSQL(ctx, stdout, cfg, cmdArgs)
+		return runSQL(ctx, stdout, cfg, cli.SQL.Query)
 	case "publish":
-		return runPublish(ctx, stdout, cfg, cmdArgs)
+		return runPublish(ctx, stdout, cfg, cli.Publish)
 	case "subscribe":
-		return runSubscribe(ctx, stdout, cfg, cmdArgs)
+		return runSubscribe(ctx, stdout, cfg, cli.Subscribe)
 	case "update":
-		return runUpdate(ctx, stdout, cfg, cmdArgs)
+		return runUpdate(ctx, stdout, cfg, cli.Update)
 	default:
 		return fmt.Errorf("unknown command %q", cmd)
 	}
