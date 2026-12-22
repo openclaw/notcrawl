@@ -2,10 +2,15 @@
 
 ## Unreleased
 
-- Preserve exact numbers during Notion API sync and retrieve full database row properties when configured for Notion API 2026-12-01. Sync again to repair previously rounded or missing values.
-- Retry read-only Notion API requests on HTTP 500 and 529 and stop retrying when API access is blocked.
+## 0.7.1 - 2026-12-22
+
+**Highlights:** A wrong database ID no longer empties an existing CSV or TSV. `tap --help` and `export-md --help` now show help without running the command.
+
 - Keep an existing CSV or TSV when the database lookup fails and preserve the previous bulk index if a database export fails.
 - Show subcommand help without loading the archive or running the command, including `tap` and `export-md`.
+- Preserve exact numbers during Notion API sync and retrieve full database row properties when configured for Notion API 2026-12-01. Sync again to repair previously rounded or missing values.
+  Run `notcrawl sync --source api` and repeat the export. A normal incremental sync repairs these database properties without `--full`.
+- Retry read-only Notion API requests on HTTP 500 and 529 and stop retrying when API access is blocked.
 - Avoid splitting entire Markdown pages for terminal previews and update the terminal ANSI library to 0.12.1.
 
 ## 0.7.0 - 2026-12-21
