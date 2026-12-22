@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Preserve exact numbers during Notion API sync and retrieve full database row properties when configured for Notion API 2026-12-01. Sync again to repair previously rounded or missing values.
+- Retry read-only Notion API requests on HTTP 500 and 529 and stop retrying when API access is blocked.
+- Keep an existing CSV or TSV when the database lookup fails and preserve the previous bulk index if a database export fails.
+- Show subcommand help without loading the archive or running the command, including `tap` and `export-md`.
+- Avoid splitting entire Markdown pages for terminal previews and update the terminal ANSI library to 0.12.1.
+
 ## 0.7.0 - 2026-12-21
 
 **Highlights:** API sync is now incremental by default. The first sync after upgrading refetches everything once. Use `--full` to force a complete refresh. If Notion omits a child page from its parent, you may need `--full` once the child reappears under that parent without a change to the parent’s revision. The CodeQL update fixes token redaction in debug artifacts.

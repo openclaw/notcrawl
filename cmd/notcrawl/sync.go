@@ -30,7 +30,7 @@ func runSync(ctx context.Context, stdout, stderr io.Writer, cfg config.Config, a
 	var pageIDs, queries stringListFlag
 	fs.Var(&pageIDs, "page", "Notion page ID or URL to fetch; repeatable")
 	fs.Var(&queries, "query", "targeted Notion workspace query; repeatable, maximum 25 results each")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args, stdout); err != nil {
 		return err
 	}
 	if fs.NArg() != 0 {

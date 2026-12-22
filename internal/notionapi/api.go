@@ -25,7 +25,7 @@ type Client struct {
 	Full         bool
 	comments     *commentChecks
 	pageIDs      map[string]bool
-	revisions    map[string]int64
+	revisions    map[string]pageRevision
 	pendingWalks map[string]*blockWalk
 	links        *childLinks
 }
@@ -58,7 +58,7 @@ func (c Client) Sync(ctx context.Context, st *store.Store) (Summary, error) {
 	var s Summary
 	c.comments = &commentChecks{started: time.Now().UTC().Truncate(time.Second), due: make(map[string]commentCheck)}
 	c.pageIDs = make(map[string]bool)
-	c.revisions = make(map[string]int64)
+	c.revisions = make(map[string]pageRevision)
 	c.pendingWalks = make(map[string]*blockWalk)
 	complete := true
 	started := time.Now()
@@ -266,7 +266,47 @@ type ingestPageOptions struct {
 	FetchComments bool
 }
 
+type pageRevision struct {
+	edited         int64
+	liveCollection string
+}
+
+// Since 2026-12-01 both discovery endpoints return title-only page
+// properties. Retrieve the row before replacing any archived fields.
+func (c Client) retrieveRow(ctx context.Context, id string, edited int64) (obj, error) {
+	var row obj
+	if err := c.do(ctx, http.MethodGet, "/pages/"+url.PathEscape(id), nil, &row); err != nil {
+		return nil, err
+	}
+	parent := row.mapObj("parent")
+	kind := parent.string("type")
+	if row.string("object") != "page" || row.string("id") != id ||
+		parseTimeMS(row.string("last_edited_time")) < edited || len(row.mapObj("properties")) == 0 ||
+		kind == "" || (kind != "workspace" && parent.string(kind) == "") {
+		return nil, fmt.Errorf("Notion returned an incomplete or mismatched database row")
+	}
+	return row, nil
+}
+
 func (c Client) ingestPage(ctx context.Context, st *store.Store, page obj, opts ingestPageOptions) (blockCount int, commentCount int, warnings []string, err error) {
+	id := page.string("id")
+	collectionID := opts.CollectionID
+	listedParent := page.mapObj("parent").string("type")
+	isRow := collectionID != "" || listedParent == "data_source_id" || listedParent == "database_id"
+	if c.Version >= "2026-12-01" && isRow && !page.bool("archived") && !page.bool("in_trash") {
+		edited := parseTimeMS(page.string("last_edited_time"))
+		// Search and a collection query often list the same revision.
+		prev := c.revisions[id]
+		if collectionID != "" && prev.liveCollection == collectionID && edited > 0 && prev.edited >= edited {
+			return 0, 0, nil, nil
+		}
+		page, err = c.retrieveRow(ctx, id, edited)
+		if err != nil {
+			return 0, 0, nil, err
+		}
+		// The page may have moved since discovery.
+		collectionID = ""
+	}
 	raw := notiontext.MarshalRaw(page)
 	props := marshalAny(page["properties"])
 	parent := page.mapObj("parent")
@@ -275,7 +315,6 @@ func (c Client) ingestPage(ctx context.Context, st *store.Store, page obj, opts 
 	if parentID == "" {
 		parentID = cmp.Or(parent.string("page_id"), parent.string("data_source_id"), parent.string("database_id"), parent.string("block_id"))
 	}
-	collectionID := opts.CollectionID
 	if collectionID == "" && (parentType == "database_id" || parentType == "data_source_id") {
 		collectionID = parentID
 	}
@@ -302,10 +341,14 @@ func (c Client) ingestPage(ctx context.Context, st *store.Store, page obj, opts 
 	// A tombstone removes the live API copy. Keep this run's newest
 	// revision across both discovery paths, including deletions.
 	if c.revisions != nil {
-		if c.revisions[p.ID] > p.LastEditedTime {
+		if c.revisions[p.ID].edited > p.LastEditedTime {
 			return 0, 0, nil, nil
 		}
-		c.revisions[p.ID] = p.LastEditedTime
+		revision := pageRevision{edited: p.LastEditedTime}
+		if p.Alive {
+			revision.liveCollection = p.CollectionID
+		}
+		c.revisions[p.ID] = revision
 	}
 	if !p.Alive {
 		delete(c.pendingWalks, p.ID)

@@ -129,7 +129,7 @@ but database containers do not have omission tombstones. This mirror policy
 treats omission as unavailable API coverage, not proof of deletion; Notion
 search does not guarantee an exhaustive inventory.
 
-Official API requests retain a 60-second client timeout and a four-attempt limit. Request-local timeouts, including response-body stalls, may retry only for replay-safe reads (GET/HEAD, search, and database/data-source queries) while the caller context is active. Caller cancellation or deadline expiry stops retries.
+Official API requests retain a 60-second client timeout and a four-attempt limit. Request-local timeouts, including response-body stalls, may retry only for replay-safe reads (GET/HEAD, search, and database/data-source queries) while the caller context is active. Retry HTTP 500 and 529 for those same reads. Honor `Retry-After` and back off on HTTP 429 or 529 without a delay. A blocked connection (`public_api_request_blocked`), caller cancellation or deadline expiry stops retries.
 
 Official API success responses are limited to 8 MiB per HTTP response; oversized bodies fail without retrying and incomplete pages remain eligible for repair. This limit does not apply to whole-page Notion MCP responses.
 
@@ -148,8 +148,13 @@ permits retirement after the whole walk succeeds.
 
 `sync --verbose` enables per-invocation stderr diagnostics for source phases and counts, with official API request attempts, endpoint classes, elapsed time, numeric HTTP statuses, and retry delays. Diagnostics use fixed labels and numeric fields, never credentials, headers, payloads, raw URLs, cursors, page identifiers, or upstream error text. Verbose mode replaces warning text with counts and sanitizes sync failures; stdout and non-verbose behavior remain unchanged.
 
-New configs should use the current Notion API version. Existing configs pinned
-to legacy `2022-06-28` must continue using deprecated database query endpoints.
+New configs use `2026-03-11` to retain full properties in bulk listings. On
+`2026-12-01` and later, retrieve live database rows before storing them because
+search and data source queries return title-only properties. Reuse the same
+row revision across both discovery paths within a sync. A failed or mismatched
+retrieval must leave archived properties intact. Preserve JSON numeric literals
+from API responses through storage and export. Existing configs pinned to
+legacy `2022-06-28` must continue using deprecated database query endpoints.
 
 ### Notion MCP Source
 
@@ -275,6 +280,10 @@ notcrawl export-db --database <database-id> --format csv --output rows.csv
 notcrawl export-db --database <database-id> --format tsv --output rows.tsv
 notcrawl export-db --all --dir exports/csv
 ```
+
+Open output files only after loading the collection, pages and reference labels.
+Write the bulk export index after all database exports succeed. This does not
+guarantee atomic replacement on write failure.
 
 The first columns are stable metadata:
 

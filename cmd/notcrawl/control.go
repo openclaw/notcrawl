@@ -22,7 +22,7 @@ import (
 func runDoctor(ctx context.Context, stdout io.Writer, cfg config.Config, args []string) error {
 	fs := flag.NewFlagSet("doctor", flag.ContinueOnError)
 	jsonOut := fs.Bool("json", false, "print doctor JSON")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args, stdout); err != nil {
 		return err
 	}
 	if fs.NArg() != 0 {
@@ -64,7 +64,7 @@ func runDoctor(ctx context.Context, stdout io.Writer, cfg config.Config, args []
 func runStatus(ctx context.Context, stdout io.Writer, cfg config.Config, args []string) error {
 	fs := flag.NewFlagSet("status", flag.ContinueOnError)
 	jsonOut := fs.Bool("json", false, "print normalized crawlkit status JSON")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args, stdout); err != nil {
 		return err
 	}
 	if fs.NArg() != 0 {
@@ -209,7 +209,7 @@ func runReport(ctx context.Context, stdout io.Writer, cfg config.Config) error {
 func runMaintain(ctx context.Context, stdout io.Writer, cfg config.Config, args []string) error {
 	fs := flag.NewFlagSet("maintain", flag.ContinueOnError)
 	vacuum := fs.Bool("vacuum", false, "run VACUUM after rebuilding and optimizing indexes")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args, stdout); err != nil {
 		return err
 	}
 	st, err := store.Open(cfg.DBPath)

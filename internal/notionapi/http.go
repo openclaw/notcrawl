@@ -7,12 +7,16 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"net/http"
 	"strings"
 	"time"
 )
 
-const maxAPIAttempts = 4
+const (
+	maxAPIAttempts        = 4
+	statusServiceOverload = 529
+)
 
 // maxSuccessBodyBytes caps official Notion 2xx bodies. Error responses stay at 4 KiB.
 const maxSuccessBodyBytes = 8 << 20
@@ -88,7 +92,12 @@ func (c Client) do(ctx context.Context, method, path string, body any, out any) 
 				}
 				return readErr
 			}
-			err := json.Unmarshal(responseBody, out)
+			dec := json.NewDecoder(bytes.NewReader(responseBody))
+			dec.UseNumber()
+			err := dec.Decode(out)
+			if err == nil && dec.Decode(new(any)) != io.EOF {
+				err = errors.New("trailing data in Notion API response")
+			}
 			state := "finished"
 			if err != nil {
 				state = "decode_error"
@@ -101,7 +110,11 @@ func (c Client) do(ctx context.Context, method, path string, body any, out any) 
 		resp.Body.Close()
 		c.traceRequest(path, "failed", attempt, resp.StatusCode, started, 0)
 		apiErr := apiErrorFromResponse(method, path, resp, b)
-		if attempt < maxAPIAttempts && shouldRetry(apiErr) {
+		if attempt < maxAPIAttempts && ctx.Err() == nil && shouldRetry(apiErr) {
+			if apiErr.RetryAfter == 0 && (apiErr.StatusCode == http.StatusTooManyRequests || apiErr.StatusCode == statusServiceOverload) {
+				base := time.Second << (attempt - 1)
+				apiErr.RetryAfter = base + rand.N(base)
+			}
 			c.traceRequest(path, "retry", attempt, resp.StatusCode, started, apiErr.RetryAfter)
 			if err := waitBeforeRetry(ctx, apiErr.RetryAfter); err != nil {
 				return err
@@ -125,15 +138,16 @@ func readCappedSuccessBody(r io.Reader) ([]byte, error) {
 }
 
 type notionAPIError struct {
-	Method     string
-	Path       string
-	Status     string
-	StatusCode int
-	Code       string
-	Message    string
-	Body       string
-	RetryAfter time.Duration
-	Retryable  bool
+	Method          string
+	Path            string
+	Status          string
+	StatusCode      int
+	Code            string
+	Message         string
+	Body            string
+	RetryAfter      time.Duration
+	Retryable       bool
+	RateLimitReason string
 }
 
 func (e notionAPIError) Error() string {
@@ -154,27 +168,32 @@ func apiErrorFromResponse(method, path string, resp *http.Response, body []byte)
 		RetryAfter: retryAfter(resp.Header.Get("Retry-After"), body),
 	}
 	var payload struct {
-		Code       string  `json:"code"`
-		Message    string  `json:"message"`
-		Retryable  bool    `json:"retryable"`
-		RetryAfter float64 `json:"retry_after"`
+		Code           string `json:"code"`
+		Message        string `json:"message"`
+		Retryable      bool   `json:"retryable"`
+		AdditionalData struct {
+			RateLimitReason string `json:"rate_limit_reason"`
+		} `json:"additional_data"`
 	}
 	if err := json.Unmarshal(body, &payload); err == nil {
 		apiErr.Code = payload.Code
 		apiErr.Message = payload.Message
 		apiErr.Retryable = payload.Retryable
-		if payload.RetryAfter > 0 && apiErr.RetryAfter == 0 {
-			apiErr.RetryAfter = time.Duration(payload.RetryAfter * float64(time.Second))
-		}
+		apiErr.RateLimitReason = payload.AdditionalData.RateLimitReason
 	}
 	return apiErr
 }
 
 func shouldRetry(err notionAPIError) bool {
-	if err.StatusCode == http.StatusTooManyRequests || err.Retryable {
-		return true
+	if !isReplaySafeRequest(err.Method, err.Path) {
+		return false
 	}
-	return err.StatusCode == http.StatusBadGateway ||
+	if err.StatusCode == http.StatusTooManyRequests {
+		return err.RateLimitReason != "public_api_request_blocked"
+	}
+	return err.Retryable || err.StatusCode == statusServiceOverload ||
+		err.StatusCode == http.StatusInternalServerError ||
+		err.StatusCode == http.StatusBadGateway ||
 		err.StatusCode == http.StatusServiceUnavailable ||
 		err.StatusCode == http.StatusGatewayTimeout ||
 		err.StatusCode == 524 // Cloudflare timeout, returned by Notion for transient upstream stalls.
