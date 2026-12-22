@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"net/http"
@@ -38,22 +37,12 @@ func maybeNotifyRelease(ctx context.Context, stderr io.Writer, args []string) {
 	})
 }
 
-func runCheckUpdate(ctx context.Context, stdout, stderr io.Writer, args []string) error {
-	fs := flag.NewFlagSet("check-update", flag.ContinueOnError)
-	fs.SetOutput(stderr)
-	jsonOut := fs.Bool("json", false, "write JSON output")
-	force := fs.Bool("force", false, "force a fresh release check")
-	if err := parseFlags(fs, args, stdout); err != nil {
-		return err
-	}
-	if fs.NArg() != 0 {
-		return errors.New("check-update takes flags only")
-	}
-	result, err := releasecheck.Check(ctx, notcrawlReleaseCheckOptions(*force))
+func runCheckUpdate(ctx context.Context, stdout io.Writer, jsonOut, force bool) error {
+	result, err := releasecheck.Check(ctx, notcrawlReleaseCheckOptions(force))
 	if err != nil && !errors.Is(err, releasecheck.ErrSkipped) {
 		return err
 	}
-	if *jsonOut {
+	if jsonOut {
 		return writeJSON(stdout, result)
 	}
 	_, err = fmt.Fprint(stdout, releasecheck.StatusText("notcrawl", notcrawlUpgradeHint, result))

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/csv"
-	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -82,34 +81,35 @@ func (o *exportOutput) Close() error {
 	return o.file.Close()
 }
 
-func runExportDatabase(ctx context.Context, stdout io.Writer, cfg config.Config, args []string) error {
-	fs := flag.NewFlagSet("export-db", flag.ContinueOnError)
-	databaseID := fs.String("database", "", "database id to export")
-	all := fs.Bool("all", false, "export every crawled database")
-	dir := fs.String("dir", "", "directory for --all exports")
-	format := fs.String("format", "csv", "output format: csv or tsv")
-	output := fs.String("output", "", "output file path, defaults to stdout")
-	if err := parseFlags(fs, args, stdout); err != nil {
-		return err
-	}
-	if *all {
-		if *databaseID != "" {
-			return fmt.Errorf("export-db cannot combine --all and --database")
+type exportArgs struct {
+	Database string `help:"Database ID to export."`
+	All      bool   `help:"Export every crawled database."`
+	Dir      string `help:"Directory for --all exports."`
+	Format   string `default:"csv" help:"Output format, csv or tsv."`
+	Output   string `help:"Output file path, defaults to stdout."`
+}
+
+func (args exportArgs) Validate() error {
+	if args.All {
+		if args.Database != "" {
+			return fmt.Errorf("cannot combine --all and --database")
 		}
-		if *output != "" {
-			return fmt.Errorf("export-db cannot combine --all and --output")
+		if args.Output != "" {
+			return fmt.Errorf("cannot combine --all and --output")
 		}
-		if *dir == "" {
-			return fmt.Errorf("export-db --all requires --dir")
+		if args.Dir == "" {
+			return fmt.Errorf("--all requires --dir")
 		}
-		return runExportAllDatabases(ctx, stdout, cfg, tableexport.Format(*format), *dir)
+	} else if args.Database == "" {
+		return fmt.Errorf("supply --database or use --all with --dir")
 	}
-	if *databaseID == "" {
-		return fmt.Errorf("export-db requires --database")
-	}
-	formatValue := tableexport.Format(*format)
-	if err := tableexport.ValidateFormat(formatValue); err != nil {
-		return err
+	return tableexport.ValidateFormat(tableexport.Format(args.Format))
+}
+
+func runExportDatabase(ctx context.Context, stdout io.Writer, cfg config.Config, args exportArgs) error {
+	formatValue := tableexport.Format(args.Format)
+	if args.All {
+		return runExportAllDatabases(ctx, stdout, cfg, formatValue, args.Dir)
 	}
 	st, err := store.Open(cfg.DBPath)
 	if err != nil {
@@ -118,15 +118,15 @@ func runExportDatabase(ctx context.Context, stdout io.Writer, cfg config.Config,
 	defer st.Close()
 	var out io.Writer = stdout
 	var file *exportOutput
-	if *output != "" {
-		outputPath, err := config.ExpandPath(*output)
+	if args.Output != "" {
+		outputPath, err := config.ExpandPath(args.Output)
 		if err != nil {
 			return err
 		}
 		file = &exportOutput{name: outputPath}
 		out = file
 	}
-	s, exportErr := tableexport.Exporter{Store: st}.Export(ctx, *databaseID, formatValue, out)
+	s, exportErr := tableexport.Exporter{Store: st}.Export(ctx, args.Database, formatValue, out)
 	if file != nil {
 		closeErr := file.Close()
 		if exportErr != nil {

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Handle help before running any command and reject missing or blank values. Previously, asking for help during `subscribe --restore` or passing a blank `update --restore --ref` could delete local pages absent from the snapshot.
+
 ## 0.7.1 - 2026-12-22
 
 **Highlights:** A wrong database ID no longer empties an existing CSV or TSV. `tap --help` and `export-md --help` now show help without running the command.

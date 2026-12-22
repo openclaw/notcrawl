@@ -11,18 +11,26 @@ import (
 	"github.com/openclaw/notcrawl/internal/store"
 )
 
+type sqlArgs struct {
+	Query []string `arg:"" help:"Read-only SQL query."`
+}
+
+func (args *sqlArgs) Validate() error {
+	// Prefer the CLI separator for a complete query, so "--" cannot
+	// comment out the first line of a multiline statement.
+	query := args.Query
+	if len(query) > 1 && query[0] == "--" && isSQLInspectionQuery(strings.TrimSpace(strings.Join(query[1:], " "))) {
+		args.Query = query[1:]
+		return nil
+	}
+	if !isSQLInspectionQuery(strings.TrimSpace(strings.Join(query, " "))) {
+		return fmt.Errorf("supply one read-only SELECT, WITH or PRAGMA query")
+	}
+	return nil
+}
+
 func runSQL(ctx context.Context, stdout io.Writer, cfg config.Config, args []string) error {
-	var parsed notcrawlSQLArgs
-	if err := parseKongArgs(&parsed, args, "notcrawl sql", stdout, io.Discard); err != nil {
-		return err
-	}
-	if len(parsed.Query) == 0 {
-		return fmt.Errorf("sql query required")
-	}
-	query := strings.TrimSpace(strings.Join(parsed.Query, " "))
-	if !isSQLInspectionQuery(query) {
-		return fmt.Errorf("only read-only select/with/pragma queries are allowed")
-	}
+	query := strings.TrimSpace(strings.Join(args, " "))
 	st, err := store.OpenReadOnly(cfg.DBPath)
 	if err != nil {
 		return fmt.Errorf("open archive for read-only SQL (run sync first to create or upgrade an archive): %w", err)
@@ -34,18 +42,6 @@ func runSQL(ctx context.Context, stdout io.Writer, cfg config.Config, args []str
 	}
 	defer rows.Close()
 	return printRows(stdout, rows)
-}
-
-type notcrawlSQLArgs struct {
-	Query []string `arg:"" optional:"" passthrough:"all" name:"query" help:"Read-only SQL query."`
-}
-
-func printSQLUsage(w io.Writer) {
-	fmt.Fprint(w, `Usage of sql:
-  notcrawl sql QUERY
-
-Runs a read-only SELECT, WITH, or PRAGMA query against the local archive.
-`)
 }
 
 func printRows(w io.Writer, rows *sql.Rows) error {

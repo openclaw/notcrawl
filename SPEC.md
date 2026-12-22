@@ -259,9 +259,11 @@ pages/**/*.md
 `publish` writes a snapshot and optionally commits/pushes it. `--tag` attaches
 an immutable Git checkpoint to the resulting commit.
 
-`subscribe` fetches the selected branch into the share checkout and imports
-the snapshot into SQLite without requiring Notion credentials. Command-line
-overrides apply to that invocation. Set `[share]` in the config to persist them.
+`subscribe REMOTE` requires an explicit remote and fetches the selected branch
+into the share checkout. It imports the snapshot into SQLite without requiring
+Notion credentials. Command-line overrides apply to that invocation. Set
+`[share]` in the config to persist the checkout and branch settings. The
+configured remote still applies to `publish` and `update`.
 
 `update` pulls the latest snapshot and imports it. `update --ref REF` reads the
 manifest and table objects at a tag, commit, or branch without changing the

@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -19,16 +18,7 @@ import (
 	"github.com/openclaw/notcrawl/internal/store"
 )
 
-func runDoctor(ctx context.Context, stdout io.Writer, cfg config.Config, args []string) error {
-	fs := flag.NewFlagSet("doctor", flag.ContinueOnError)
-	jsonOut := fs.Bool("json", false, "print doctor JSON")
-	if err := parseFlags(fs, args, stdout); err != nil {
-		return err
-	}
-	if fs.NArg() != 0 {
-		return fmt.Errorf("doctor takes flags only")
-	}
-	_ = jsonOut
+func runDoctor(ctx context.Context, stdout io.Writer, cfg config.Config) error {
 	desktop, err := notiondesktop.Inspect(cfg.Notion.Desktop.Path)
 	if err != nil {
 		return err
@@ -61,20 +51,12 @@ func runDoctor(ctx context.Context, stdout io.Writer, cfg config.Config, args []
 	return nil
 }
 
-func runStatus(ctx context.Context, stdout io.Writer, cfg config.Config, args []string) error {
-	fs := flag.NewFlagSet("status", flag.ContinueOnError)
-	jsonOut := fs.Bool("json", false, "print normalized crawlkit status JSON")
-	if err := parseFlags(fs, args, stdout); err != nil {
-		return err
-	}
-	if fs.NArg() != 0 {
-		return fmt.Errorf("status takes flags only")
-	}
+func runStatus(ctx context.Context, stdout io.Writer, cfg config.Config, jsonOut bool) error {
 	status, err := readArchiveStatus(ctx, cfg.DBPath)
 	if err != nil {
 		return err
 	}
-	if *jsonOut {
+	if jsonOut {
 		return writeJSON(stdout, controlStatus(cfg, status))
 	}
 	b, err := json.MarshalIndent(status, "", "  ")
@@ -125,7 +107,6 @@ func runMetadata(stdout io.Writer) error {
 		"tui":          {Title: "Terminal browser", Argv: []string{"notcrawl", "tui"}},
 		"tui-json":     {Title: "Terminal browser rows", Argv: []string{"notcrawl", "tui", "--json"}, JSON: true},
 		"publish":      {Title: "Publish share", Argv: []string{"notcrawl", "publish"}, Mutates: true},
-		"subscribe":    {Title: "Subscribe share", Argv: []string{"notcrawl", "subscribe"}, Mutates: true},
 		"update":       {Title: "Update share", Argv: []string{"notcrawl", "update"}, Mutates: true},
 		"export-md":    {Title: "Export Markdown", Argv: []string{"notcrawl", "export-md"}, Mutates: true},
 		"databases":    {Title: "List databases", Argv: []string{"notcrawl", "databases"}},
@@ -206,18 +187,13 @@ func runReport(ctx context.Context, stdout io.Writer, cfg config.Config) error {
 	return nil
 }
 
-func runMaintain(ctx context.Context, stdout io.Writer, cfg config.Config, args []string) error {
-	fs := flag.NewFlagSet("maintain", flag.ContinueOnError)
-	vacuum := fs.Bool("vacuum", false, "run VACUUM after rebuilding and optimizing indexes")
-	if err := parseFlags(fs, args, stdout); err != nil {
-		return err
-	}
+func runMaintain(ctx context.Context, stdout io.Writer, cfg config.Config, vacuum bool) error {
 	st, err := store.Open(cfg.DBPath)
 	if err != nil {
 		return err
 	}
 	defer st.Close()
-	summary, err := st.Optimize(ctx, *vacuum)
+	summary, err := st.Optimize(ctx, vacuum)
 	if err != nil {
 		return err
 	}

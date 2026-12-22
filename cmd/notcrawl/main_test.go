@@ -474,7 +474,10 @@ func TestMetadataDoesNotMarkPlainTextCommandsAsJSON(t *testing.T) {
 	if err := json.Unmarshal(stdout.Bytes(), &manifest); err != nil {
 		t.Fatalf("invalid metadata JSON: %v\n%s", err, stdout.String())
 	}
-	for _, name := range []string{"sync", "tap", "publish", "subscribe", "update"} {
+	if _, ok := manifest.Commands["subscribe"]; ok {
+		t.Fatal("metadata cannot supply the required subscribe remote")
+	}
+	for _, name := range []string{"sync", "tap", "publish", "update"} {
 		command, ok := manifest.Commands[name]
 		if !ok {
 			t.Fatalf("metadata missing command %q", name)
@@ -491,24 +494,14 @@ func TestMetadataDoesNotMarkPlainTextCommandsAsJSON(t *testing.T) {
 }
 
 func TestShareImportHelpDocumentsRetentionModes(t *testing.T) {
-	for _, command := range []struct {
-		name string
-		run  func(*bytes.Buffer) error
-	}{
-		{name: "subscribe", run: func(stdout *bytes.Buffer) error {
-			return runSubscribe(context.Background(), stdout, config.Config{}, []string{"--help"})
-		}},
-		{name: "update", run: func(stdout *bytes.Buffer) error {
-			return runUpdate(context.Background(), stdout, config.Config{}, []string{"--help"})
-		}},
-	} {
+	for _, command := range []string{"subscribe", "update"} {
 		var stdout bytes.Buffer
-		if err := command.run(&stdout); err != nil {
-			t.Fatalf("%s help: %v", command.name, err)
+		if err := run(t.Context(), []string{command, "--help"}, &stdout, io.Discard); err != nil {
+			t.Fatalf("%s help: %v", command, err)
 		}
 		for _, flag := range []string{"-restore", "-retain-revisions"} {
 			if !strings.Contains(stdout.String(), flag) {
-				t.Fatalf("%s help missing %s:\n%s", command.name, flag, stdout.String())
+				t.Fatalf("%s help missing %s:\n%s", command, flag, stdout.String())
 			}
 		}
 	}
@@ -1157,7 +1150,7 @@ func TestHelpAfterSubcommandFlags(t *testing.T) {
 			t.Errorf("%v: err=%v stdout=%q stderr=%q", args, err, out.String(), diag.String())
 		}
 	}
-	for _, args := range [][]string{{"sync", "--source", "notion-mcp", "--query", "--help"}, {"publish", "--message", "--help"}, {"subscribe", "--", "--help"}} {
+	for _, args := range [][]string{{"sync", "--source", "notion-mcp", "--query=--help"}, {"publish", "--message=--help"}, {"subscribe", "--", "--help"}} {
 		var out bytes.Buffer
 		err := run(t.Context(), append([]string{"--config", cfg}, args...), &out, io.Discard)
 		if err == nil || out.Len() != 0 {
