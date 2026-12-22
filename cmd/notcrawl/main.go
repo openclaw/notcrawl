@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -19,6 +21,14 @@ func main() {
 }
 
 func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
+	err := runCommand(ctx, args, stdout, stderr)
+	if errors.Is(err, flag.ErrHelp) {
+		return nil
+	}
+	return err
+}
+
+func runCommand(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 || rootHelpRequested(args, "config", "db") {
 		printHelp(stdout)
 		return nil
@@ -38,6 +48,14 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	}
 	cmd := rest[0]
 	cmdArgs := rest[1:]
+	help := commandHelpRequested(cmdArgs)
+	if help {
+		switch cmd {
+		case "version", "metadata", "report", "tap", "export-md", "databases":
+			fmt.Fprintf(stdout, "Usage of %s:\n  notcrawl [global flags] %s\n", cmd, cmd)
+			return nil
+		}
+	}
 	if cmd == "version" {
 		fmt.Fprintln(stdout, version)
 		return nil
@@ -71,15 +89,21 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		printSQLUsage(stdout)
 		return nil
 	}
-	maybeNotifyRelease(ctx, stderr, rest)
-	cfg, err := config.Load(global.Config)
-	if err != nil {
-		return err
-	}
-	if global.DB != "" {
-		cfg.DBPath, err = config.ExpandPath(global.DB)
+	var cfg config.Config
+	if help {
+		cfg = config.Default()
+	} else {
+		maybeNotifyRelease(ctx, stderr, rest)
+		var err error
+		cfg, err = config.Load(global.Config)
 		if err != nil {
 			return err
+		}
+		if global.DB != "" {
+			cfg.DBPath, err = config.ExpandPath(global.DB)
+			if err != nil {
+				return err
+			}
 		}
 	}
 	switch cmd {

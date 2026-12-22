@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/csv"
 	"flag"
@@ -56,6 +57,31 @@ var createExportOutput = func(name string) (io.WriteCloser, error) {
 	return os.Create(name)
 }
 
+// The exporter looks up the collection, rows and labels before its first
+// write. Don't truncate a previous export if any of those reads fail.
+type exportOutput struct {
+	name string
+	file io.WriteCloser
+}
+
+func (o *exportOutput) Write(p []byte) (int, error) {
+	if o.file == nil {
+		f, err := createExportOutput(o.name)
+		if err != nil {
+			return 0, err
+		}
+		o.file = f
+	}
+	return o.file.Write(p)
+}
+
+func (o *exportOutput) Close() error {
+	if o.file == nil {
+		return nil
+	}
+	return o.file.Close()
+}
+
 func runExportDatabase(ctx context.Context, stdout io.Writer, cfg config.Config, args []string) error {
 	fs := flag.NewFlagSet("export-db", flag.ContinueOnError)
 	databaseID := fs.String("database", "", "database id to export")
@@ -63,7 +89,7 @@ func runExportDatabase(ctx context.Context, stdout io.Writer, cfg config.Config,
 	dir := fs.String("dir", "", "directory for --all exports")
 	format := fs.String("format", "csv", "output format: csv or tsv")
 	output := fs.String("output", "", "output file path, defaults to stdout")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args, stdout); err != nil {
 		return err
 	}
 	if *all {
@@ -91,19 +117,14 @@ func runExportDatabase(ctx context.Context, stdout io.Writer, cfg config.Config,
 	}
 	defer st.Close()
 	var out io.Writer = stdout
-	var file io.WriteCloser
-	outputName := ""
+	var file *exportOutput
 	if *output != "" {
 		outputPath, err := config.ExpandPath(*output)
 		if err != nil {
 			return err
 		}
-		file, err = createExportOutput(outputPath)
-		if err != nil {
-			return err
-		}
+		file = &exportOutput{name: outputPath}
 		out = file
-		outputName = outputPath
 	}
 	s, exportErr := tableexport.Exporter{Store: st}.Export(ctx, *databaseID, formatValue, out)
 	if file != nil {
@@ -114,7 +135,7 @@ func runExportDatabase(ctx context.Context, stdout io.Writer, cfg config.Config,
 		if closeErr != nil {
 			return closeErr
 		}
-		fmt.Fprintf(stdout, "exported %d rows and %d columns from %s to %s\n", s.Rows, s.Columns, s.Database, outputName)
+		fmt.Fprintf(stdout, "exported %d rows and %d columns from %s to %s\n", s.Rows, s.Columns, s.Database, file.name)
 		return nil
 	}
 	return exportErr
@@ -141,14 +162,10 @@ func runExportAllDatabases(ctx context.Context, stdout io.Writer, cfg config.Con
 	if err != nil {
 		return err
 	}
-	index, err := os.Create(filepath.Join(dir, "index.tsv"))
-	if err != nil {
-		return err
-	}
-	indexWriter := csv.NewWriter(index)
+	var index bytes.Buffer
+	indexWriter := csv.NewWriter(&index)
 	indexWriter.Comma = '\t'
 	if err := indexWriter.Write([]string{"id", "name", "source", "rows", "columns", "file"}); err != nil {
-		_ = index.Close()
 		return err
 	}
 	exporter := tableexport.Exporter{Store: st}
@@ -157,34 +174,26 @@ func runExportAllDatabases(ctx context.Context, stdout io.Writer, cfg config.Con
 	for _, collection := range collections {
 		name := exportDatabaseFilename(collection, ext, used)
 		path := filepath.Join(dir, name)
-		file, err := os.Create(path)
-		if err != nil {
-			_ = index.Close()
-			return err
-		}
+		file := &exportOutput{name: path}
 		s, exportErr := exporter.Export(ctx, collection.ID, format, file)
 		closeErr := file.Close()
 		if exportErr != nil {
-			_ = index.Close()
 			return exportErr
 		}
 		if closeErr != nil {
-			_ = index.Close()
 			return closeErr
 		}
 		databases++
 		rows += s.Rows
 		if err := indexWriter.Write([]string{collection.ID, collection.Name, collection.Source, fmt.Sprint(s.Rows), fmt.Sprint(s.Columns), name}); err != nil {
-			_ = index.Close()
 			return err
 		}
 	}
 	indexWriter.Flush()
 	if err := indexWriter.Error(); err != nil {
-		_ = index.Close()
 		return err
 	}
-	if err := index.Close(); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "index.tsv"), index.Bytes(), 0o666); err != nil {
 		return err
 	}
 	fmt.Fprintf(stdout, "exported %d databases and %d rows to %s\n", databases, rows, dir)

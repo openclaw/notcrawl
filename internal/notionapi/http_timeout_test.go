@@ -92,3 +92,36 @@ func TestDoTimeoutRetryBoundaries(t *testing.T) {
 		t.Fatal("cancellation must not be retried")
 	}
 }
+
+func TestHTTPStatusRetryBoundaries(t *testing.T) {
+	for _, tc := range []struct {
+		name, path, body string
+		status, want     int
+	}{
+		{"overload", "/search", `{"code":"service_overload"}`, 529, 2},
+		{"server failure", "/data_sources/ds/query", `{"code":"internal_server_error"}`, 500, 2},
+		{"rate limited", "/search", `{"code":"rate_limited"}`, 429, 2},
+		{"blocked", "/search", `{"code":"rate_limited","additional_data":{"rate_limit_reason":"public_api_request_blocked"}}`, 429, 1},
+		{"write", "/pages", `{"retryable":true}`, 503, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			attempts := 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				attempts++
+				if attempts == 1 {
+					w.Header().Set("Retry-After", "0.001")
+					w.WriteHeader(tc.status)
+					_, _ = io.WriteString(w, tc.body)
+					return
+				}
+				_, _ = io.WriteString(w, `{}`)
+			}))
+			defer server.Close()
+			c := Client{BaseURL: server.URL, HTTP: server.Client()}
+			err := c.do(t.Context(), http.MethodPost, tc.path, obj{}, new(obj))
+			if attempts != tc.want || (err != nil) != (tc.want == 1) {
+				t.Fatalf("attempts=%d err=%v", attempts, err)
+			}
+		})
+	}
+}

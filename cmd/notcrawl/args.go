@@ -1,6 +1,7 @@
 package main
 
 import (
+	"flag"
 	"fmt"
 	"io"
 	"slices"
@@ -64,6 +65,35 @@ func normalizeSingleDashLongFlags(args []string, names ...string) []string {
 		}
 	}
 	return out
+}
+
+// Mirror flag.FlagSet before loading config. A value such as --message
+// "--help" belongs to its option, and parsing ends at the first positional.
+func commandHelpRequested(args []string) bool {
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if !strings.HasPrefix(arg, "-") || arg == "-" || arg == "--" {
+			return false
+		}
+		if strings.Contains(arg, "=") {
+			continue
+		}
+		switch strings.TrimPrefix(arg[1:], "-") {
+		case "help", "h":
+			return true
+		case "json", "force", "vacuum", "all", "full", "verbose", "push", "no-commit", "restore", "retain-revisions":
+		default:
+			i++
+		}
+	}
+	return false
+}
+
+func parseFlags(fs *flag.FlagSet, args []string, stdout io.Writer) error {
+	if commandHelpRequested(args) {
+		fs.SetOutput(stdout)
+	}
+	return fs.Parse(args)
 }
 
 func printInitUsage(stdout io.Writer) {

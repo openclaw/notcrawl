@@ -224,7 +224,7 @@ func blockPreviewLines(blocks []store.Block, maxLines int) []string {
 	lines := make([]string, 0, maxLines)
 	for _, block := range blocks {
 		if block.Type == store.BlockTypeNotionMCPMarkdown {
-			for _, line := range strings.Split(strings.Trim(block.Text, "\r\n"), "\n") {
+			for line := range strings.SplitSeq(strings.Trim(block.Text, "\r\n"), "\n") {
 				line = strings.TrimRight(line, " ")
 				if line == "" && (len(lines) == 0 || lines[len(lines)-1] == "") {
 					continue

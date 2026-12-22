@@ -42,6 +42,8 @@ func traceOperation(path string) string {
 		return "search"
 	case path == "/comments":
 		return "comments.list"
+	case len(parts) == 2 && parts[0] == "pages":
+		return "pages.retrieve"
 	case len(parts) == 3 && parts[0] == "blocks" && parts[2] == "children":
 		return "blocks.children"
 	case len(parts) == 3 && (parts[0] == "databases" || parts[0] == "data_sources") && parts[2] == "query":

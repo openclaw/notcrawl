@@ -5,62 +5,39 @@ change-title-escapes: '\<*_&'
 no-changes-template: "- No merged pull requests in this release."
 
 categories:
+  - type: pre-exclude
+    when:
+      labels: ["skip-changelog", "no-changelog"]
   - title: "Features"
-    labels:
-      - "feature"
-      - "enhancement"
-      - "feat"
+    semver-increment: minor
+    when:
+      labels: ["feature", "enhancement", "feat"]
   - title: "Fixes"
-    labels:
-      - "bug"
-      - "fix"
+    when:
+      labels: ["bug", "fix"]
   - title: "Maintenance"
-    labels:
-      - "perf"
-      - "chore"
-      - "ci"
-      - "build"
-      - "dependencies"
-      - "dep"
-      - "deps"
-      - "docs"
-      - "refactor"
-      - "test"
-      - "tests"
+    when:
+      labels:
+        - "perf"
+        - "chore"
+        - "ci"
+        - "build"
+        - "dependencies"
+        - "dep"
+        - "deps"
+        - "docs"
+        - "refactor"
+        - "test"
+        - "tests"
   - title: "Other Changes"
-    labels:
-      - "other"
-
-exclude-labels:
-  - "skip-changelog"
-  - "no-changelog"
-
-version-resolver:
-  major:
-    labels:
-      - "major"
-  minor:
-    labels:
-      - "feat"
-      - "feature"
-      - "enhancement"
-  patch:
-    labels:
-      - "bug"
-      - "fix"
-      - "perf"
-      - "chore"
-      - "ci"
-      - "build"
-      - "dependencies"
-      - "dep"
-      - "deps"
-      - "docs"
-      - "refactor"
-      - "test"
-      - "tests"
-      - "other"
-  default: patch
+    when:
+      label: "other"
+  - type: version-resolver
+    semver-increment: major
+    when:
+      label: "major"
+  - type: version-resolver
+    semver-increment: patch
 
 autolabeler:
   - label: "feat"

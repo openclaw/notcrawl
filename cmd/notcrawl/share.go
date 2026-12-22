@@ -22,7 +22,7 @@ func runPublish(ctx context.Context, stdout io.Writer, cfg config.Config, args [
 	tag := fs.String("tag", "", "immutable snapshot tag")
 	push := fs.Bool("push", false, "push after commit")
 	noCommit := fs.Bool("no-commit", false, "write snapshot without committing")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args, stdout); err != nil {
 		return err
 	}
 	st, err := store.Open(cfg.DBPath)

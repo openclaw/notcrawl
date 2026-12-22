@@ -986,7 +986,7 @@ func TestIngestCommentsRetriesTransientErrors(t *testing.T) {
 		status, count                        int
 	}{
 		{"gateway status", "application/json", `{"retryable":false,"retry_after":0}`, populated, http.StatusBadGateway, 1},
-		{"explicit retry flag", "application/json", `{"retryable":true,"retry_after":0}`, populated, http.StatusInternalServerError, 1},
+		{"explicit retry flag", "application/json", `{"retryable":true,"retry_after":0}`, populated, http.StatusConflict, 1},
 		{"Cloudflare HTML", "text/html", `<!DOCTYPE html><title>Notion</title>`, `{"object":"list","results":[],"has_more":false}`, 524, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

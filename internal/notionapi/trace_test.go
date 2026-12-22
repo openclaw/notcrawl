@@ -60,9 +60,10 @@ func TestRequestTraceRedactsTransportAndBodyErrors(t *testing.T) {
 
 func TestTraceOperationNeverReturnsIdentifiers(t *testing.T) {
 	for path, want := range map[string]string{
-		"/users?start_cursor=private":                   "users.list",
-		"/search":                                       "search",
-		"/comments?block_id=private":                    "comments.list",
+		"/users?start_cursor=private": "users.list",
+		"/pages/private":              "pages.retrieve",
+		"/search":                     "search",
+		"/comments?block_id=private":  "comments.list",
 		"/blocks/private/children?start_cursor=private": "blocks.children",
 		"/databases/private/query":                      "collections.query",
 		"/data_sources/private/query":                   "collections.query",

@@ -43,7 +43,7 @@ func runCheckUpdate(ctx context.Context, stdout, stderr io.Writer, args []string
 	fs.SetOutput(stderr)
 	jsonOut := fs.Bool("json", false, "write JSON output")
 	force := fs.Bool("force", false, "force a fresh release check")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args, stdout); err != nil {
 		return err
 	}
 	if fs.NArg() != 0 {

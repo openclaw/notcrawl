@@ -59,7 +59,9 @@ notcrawl sync --source api --verbose
 
 Verbose diagnostics go to stderr and report source phases, elapsed time, and counts. Official API sync also reports request attempts, endpoint classes, numeric HTTP statuses, and retry delays. No credentials, headers, request/response bodies, raw URLs, cursors, page identifiers, or upstream error text are logged. Warnings become counts and failures use a fixed message in verbose mode. Normal stdout is unchanged and may still contain local paths; without `--verbose`, the existing progress, warnings, and errors are unchanged. Desktop and MCP sync report source phases and counts, not per-request API traces.
 
-Official API requests have a 60-second timeout. Read-only requests retry transient failures, including request timeouts, up to four total attempts while the sync context remains active. Canceling the sync or reaching its caller deadline stops retries.
+The default Notion API version (`2026-03-11`) returns all row properties in listings. If you set `version = "2026-12-01"` under `[notion.api]`, listings include only titles. Sync then retrieves individual database rows to preserve the other properties. This costs an extra request per row even on incremental runs.
+
+Official API requests have a 60-second timeout. Read-only requests retry transient failures, including request timeouts, up to four total attempts while the sync context remains active. Sync honors `Retry-After` on rate limits and HTTP 529 overload responses. It stops immediately when Notion reports blocked API access, the sync is canceled, or its caller deadline expires.
 
 API sync is incremental by default. It still runs page search and collection queries on every sync to check for moves and deletions. A complete block tree can be reused only for the same page revision. The first sync after upgrading refetches each page once because older archives have no revision on their completion markers. Notion rounds edit times to the minute, so sync rechecks a page fetched within two minutes of its last edit. Run `notcrawl sync --source api --full` to refetch all blocks and comments.
 
@@ -105,7 +107,10 @@ notcrawl export-db --all --dir exports/csv
 ```
 
 Markdown, CSV, and TSV exports preserve numeric property literals from the archive,
-including large integers and precise decimals.
+including large integers and precise decimals. If an older API sync rounded values or
+omitted properties, run `notcrawl sync --source api` and repeat the export.
+A failed database lookup leaves an existing `--output` file intact. A write
+failure can still leave partial output.
 
 The main commands are:
 
@@ -127,7 +132,7 @@ The main commands are:
 | `subscribe` / `update` | Merge current or historical git share snapshots |
 | `metadata` / `status --json` / `doctor --json` | Emit crawlkit control data for automation |
 
-Run `notcrawl --help` for the full command summary.
+Run `notcrawl --help` for the full command summary or `notcrawl COMMAND --help` for usage without running the command.
 
 `sql` accepts one SELECT, WITH, or PRAGMA statement and opens the archive read-only. Leading comments, multiline queries, and quoted punctuation are supported. It never creates or migrates the archive; run `sync` first to prepare a new archive or upgrade an older schema.
 

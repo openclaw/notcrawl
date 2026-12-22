@@ -1078,3 +1078,90 @@ func TestSQLCommandDoesNotMigrateLegacyArchive(t *testing.T) {
 		t.Fatal("SQL modified legacy archive")
 	}
 }
+
+func TestSubcommandHelpSkipsConfigAndWork(t *testing.T) {
+	dir := t.TempDir()
+	cfg := filepath.Join(dir, "broken.toml")
+	if err := os.WriteFile(cfg, []byte("[broken"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, command := range []string{"check-update", "doctor", "status", "report", "maintain", "sync", "tap", "export-md", "databases", "export-db", "publish", "subscribe", "update", "metadata", "version"} {
+		t.Run(command, func(t *testing.T) {
+			for _, help := range []string{"--help", "-h"} {
+				var out, diag bytes.Buffer
+				err := run(t.Context(), []string{"--config", cfg, command, help}, &out, &diag)
+				if err != nil || !strings.Contains(out.String(), "Usage of "+command+":") || diag.Len() != 0 {
+					t.Fatalf("%s: err=%v stdout=%q stderr=%q", help, err, out.String(), diag.String())
+				}
+			}
+		})
+	}
+}
+
+func TestExportDatabaseMissingCollectionKeepsOutput(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "report.tsv")
+	if err := os.WriteFile(file, []byte("previous"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	args := []string{"--config", filepath.Join(dir, "missing.toml"), "--db", filepath.Join(dir, "archive.db"), "export-db", "--database", "missing", "--format", "tsv", "--output", file}
+	if err := run(t.Context(), args, io.Discard, io.Discard); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("missing collection: %v", err)
+	}
+	if got, err := os.ReadFile(file); err != nil || string(got) != "previous" {
+		t.Fatalf("lost previous export: %q, %v", got, err)
+	}
+}
+
+func TestExportAllKeepsIndexOnDatabaseFailure(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "archive.db")
+	st, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if err := st.UpsertCollection(t.Context(), store.Collection{ID: "db", Name: "Roadmap", Source: "test", SchemaJSON: "{}"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(dir, "roadmap-db.csv"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	index := filepath.Join(dir, "index.tsv")
+	if err := os.WriteFile(index, []byte("previous"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := runExportAllDatabases(t.Context(), io.Discard, config.Config{DBPath: path}, "csv", dir); err == nil {
+		t.Fatal("expected failure writing CSV over a directory")
+	}
+	if got, err := os.ReadFile(index); err != nil || string(got) != "previous" {
+		t.Fatalf("lost previous index: %q, %v", got, err)
+	}
+}
+
+func TestHelpAfterSubcommandFlags(t *testing.T) {
+	dir := t.TempDir()
+	cfg := filepath.Join(dir, "broken.toml")
+	if err := os.WriteFile(cfg, []byte("[broken"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		{"sync", "--source", "api", "--json", "--help"},
+		{"export-db", "-format=csv", "--all", "-h"},
+		{"publish", "--message", "--help", "--no-commit", "--help"},
+		{"update", "--ref", "test", "--restore", "--help"},
+	} {
+		var out, diag bytes.Buffer
+		err := run(t.Context(), append([]string{"--config", cfg}, args...), &out, &diag)
+		if err != nil || !strings.Contains(out.String(), "Usage of "+args[0]+":") || diag.Len() != 0 {
+			t.Errorf("%v: err=%v stdout=%q stderr=%q", args, err, out.String(), diag.String())
+		}
+	}
+	for _, args := range [][]string{{"sync", "--source", "notion-mcp", "--query", "--help"}, {"publish", "--message", "--help"}, {"subscribe", "--", "--help"}} {
+		var out bytes.Buffer
+		err := run(t.Context(), append([]string{"--config", cfg}, args...), &out, io.Discard)
+		if err == nil || out.Len() != 0 {
+			t.Errorf("treated a value as help: %v", args)
+		}
+	}
+}
