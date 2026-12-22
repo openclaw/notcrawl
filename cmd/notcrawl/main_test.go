@@ -1007,6 +1007,18 @@ func TestSQLCommandAllowsReadQueries(t *testing.T) {
 	}
 }
 
+func TestSQLPrintsNullAfterNonNull(t *testing.T) {
+	db, config := seedSQLArchive(t)
+	var out bytes.Buffer
+	if err := run(t.Context(), []string{"--db", db, "--config", config, "sql",
+		"SELECT 1 AS n, x'41' AS b UNION ALL SELECT 2, NULL"}, &out, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if got := out.String(); got != "n\tb\n1\tA\n2\t\n" {
+		t.Fatalf("query output = %q", got)
+	}
+}
+
 func TestSQLInspectionRejectsNonStatements(t *testing.T) {
 	for _, query := range []string{
 		"", " \t\n", "-- comment", "-- comment\n", "/* comment */", "/* unfinished",

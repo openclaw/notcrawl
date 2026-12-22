@@ -1,6 +1,7 @@
 package notionapi
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"net/http"
@@ -11,8 +12,10 @@ import (
 )
 
 type collectionDiscovery struct {
-	seenPages  map[string]bool
-	incomplete bool
+	seenPages     map[string]bool
+	incomplete    bool
+	partialBlocks bool
+	summary       *Summary
 }
 
 func (c Client) ingestCollection(ctx context.Context, st *store.Store, collection obj, discovery *collectionDiscovery) (int, error) {
@@ -22,7 +25,7 @@ func (c Client) ingestCollection(ctx context.Context, st *store.Store, collectio
 	if len(parent) == 0 {
 		parent = collection.mapObj("database_parent")
 	}
-	parentID := firstNonEmpty(parent.string("database_id"), parent.string("page_id"), parent.string("block_id"), parent.string("workspace"))
+	parentID := cmp.Or(parent.string("database_id"), parent.string("page_id"), parent.string("block_id"), parent.string("workspace"))
 	name := notiontext.Plain(collection["title"])
 	if name == "" {
 		name = id
@@ -83,11 +86,21 @@ func (c Client) queryCollection(ctx context.Context, st *store.Store, collection
 				}
 				continue
 			}
-			// Collection queries refresh row metadata without fetching page bodies.
-			if _, _, _, err := c.ingestPage(ctx, st, item, ingestPageOptions{CollectionID: collectionID}); err != nil {
+			// Search can omit a visible row. Give it the same coverage as a
+			// search hit, without walking shared results twice.
+			id := item.string("id")
+			missing := !discovery.seenPages[id]
+			blocks, comments, warnings, err := c.ingestPage(ctx, st, item, ingestPageOptions{
+				CollectionID: collectionID, FetchBlocks: missing, FetchComments: missing,
+			})
+			if err != nil {
 				return count, err
 			}
-			discovery.seenPages[item.string("id")] = true
+			discovery.seenPages[id] = true
+			discovery.summary.Blocks += blocks
+			discovery.summary.Comments += comments
+			discovery.summary.Warnings = append(discovery.summary.Warnings, warnings...)
+			discovery.partialBlocks = discovery.partialBlocks || len(warnings) != 0
 			count++
 		}
 		next, more, err := nextListCursor(resp, seen, "Notion collection query")

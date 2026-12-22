@@ -3,11 +3,12 @@ package notionapi
 import (
 	"context"
 	"fmt"
-	"github.com/openclaw/notcrawl/internal/store"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
+
+	"github.com/openclaw/notcrawl/internal/store"
 )
 
 func TestIncrementalCommentsRetryAndIndependentExpiry(t *testing.T) {
@@ -30,7 +31,7 @@ func TestIncrementalCommentsRetryAndIndependentExpiry(t *testing.T) {
 		fmt.Fprint(w, `{"object":"list","results":[],"has_more":false}`)
 	}))
 	defer server.Close()
-	c := Client{BaseURL: server.URL, HTTP: server.Client(), Token: "fixture", Incremental: true}
+	c := Client{BaseURL: server.URL, HTTP: server.Client(), Token: "fixture"}
 	page := obj{"id": "p1", "last_edited_time": "2026-01-01T00:00:00Z", "parent": map[string]any{"type": "workspace"}}
 	opts := ingestPageOptions{FetchBlocks: true, FetchComments: true}
 	if _, _, _, err := c.ingestPage(ctx, st, page, opts); err == nil {
@@ -76,34 +77,12 @@ func TestIncrementalCommentsRetryAndIndependentExpiry(t *testing.T) {
 	}
 }
 
-func TestIncrementalBudgetDoesNotMarkDeferredCommentsComplete(t *testing.T) {
-	st := openTestStore(t)
-	t.Cleanup(func() { st.Close() })
-	ctx := context.Background()
-	p := store.Page{ID: "p", Alive: true, Source: SourceName, LastEditedTime: parseTimeMS("2026-01-01T00:00:00Z"), SyncedAt: store.NowMS()}
-	if err := st.UpsertPage(ctx, p); err != nil {
-		t.Fatal(err)
-	}
-	if err := st.SetSyncState(ctx, SourceName, "page_blocks", p.ID, pageBlocksMarker(p.LastEditedTime)); err != nil {
-		t.Fatal(err)
-	}
-	budget := 0
-	c := Client{Incremental: true, commentBudget: &budget}
-	if _, _, _, err := c.ingestPage(ctx, st, obj{"id": "p", "last_edited_time": "2026-01-01T00:00:00Z"}, ingestPageOptions{FetchBlocks: true, FetchComments: true}); err != nil {
-		t.Fatal(err)
-	}
-	done, err := st.HasSyncState(ctx, SourceName, "page_comments", "p")
-	if err != nil || done {
-		t.Fatal("deferred comments falsely complete")
-	}
-}
-
 func TestEndpointCommentPermissionDenialAvoidsRepeatedCalls(t *testing.T) {
 	ctx := context.Background()
 	st := openTestStore(t)
 	t.Cleanup(func() { st.Close() })
 	requests := 0
-	denied := false
+	checks := &commentChecks{}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/comments" {
 			requests++
@@ -114,7 +93,7 @@ func TestEndpointCommentPermissionDenialAvoidsRepeatedCalls(t *testing.T) {
 		fmt.Fprint(w, `{"object":"list","results":[],"has_more":false}`)
 	}))
 	defer server.Close()
-	c := Client{BaseURL: server.URL, HTTP: server.Client(), Token: "fixture", commentsEndpointDenied: &denied}
+	c := Client{BaseURL: server.URL, HTTP: server.Client(), Token: "fixture", comments: checks}
 	for _, id := range []string{"a", "b"} {
 		if _, _, _, err := c.ingestPage(ctx, st, obj{"id": id}, ingestPageOptions{FetchComments: true}); err != nil {
 			t.Fatal(err)
@@ -128,7 +107,28 @@ func TestEndpointCommentPermissionDenialAvoidsRepeatedCalls(t *testing.T) {
 			t.Fatal("endpoint denial persisted a daily page backoff")
 		}
 	}
-	if requests != 1 || !denied {
-		t.Fatalf("requests=%d denied=%v", requests, denied)
+	if requests != 1 || !checks.denied {
+		t.Fatalf("requests=%d denied=%v", requests, checks.denied)
+	}
+}
+
+func TestDailyCommentChecksUseRunStart(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	t.Cleanup(func() { st.Close() })
+	mode, blocks, comments := "allowed", 0, 0
+	server := commentAccessServer(t, &mode, &blocks, &comments)
+	started := time.Now().UTC().Add(-24 * time.Hour)
+	c := Client{BaseURL: server.URL, HTTP: server.Client(), Token: "fixture", comments: &commentChecks{started: started, due: map[string]commentCheck{}}}
+	if _, err := c.ingestComments(ctx, st, "p1", ""); err != nil {
+		t.Fatal(err)
+	}
+	c.comments.started = started.Add(24 * time.Hour)
+	p := store.Page{ID: "p1"}
+	if _, err := c.checkCommentsDue(ctx, st, p); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.recheckComments(ctx, st, &Summary{}); err != nil || comments != 2 {
+		t.Fatalf("daily run missed recheck: requests=%d err=%v", comments, err)
 	}
 }

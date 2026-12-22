@@ -98,7 +98,7 @@ func TestPageBlocksMarkerBindsReuseToFetchedRevision(t *testing.T) {
 			text, fetches := "fetched", 0
 			server := revisionBlockServer(t, &text, &fetches)
 			seedArchivedPage(t, st, tc.metadataRevision, "stored", tc.marker)
-			c := Client{BaseURL: server.URL, HTTP: server.Client(), Token: "fixture", Incremental: true}
+			c := Client{BaseURL: server.URL, HTTP: server.Client(), Token: "fixture"}
 			page := obj{"id": "p", "last_edited_time": tc.incoming, "parent": map[string]any{"type": "workspace"}}
 			// The second pass must always reuse what the first pass established.
 			for pass := 0; pass < 2; pass++ {
@@ -154,7 +154,7 @@ func TestFreshRevisionIsRefetchedUntilItSettles(t *testing.T) {
 	t.Cleanup(func() { st.Close() })
 	text, fetches := "first body", 0
 	server := revisionBlockServer(t, &text, &fetches)
-	c := Client{BaseURL: server.URL, HTTP: server.Client(), Token: "fixture", Incremental: true}
+	c := Client{BaseURL: server.URL, HTTP: server.Client(), Token: "fixture"}
 	fresh := time.Now().UTC().Truncate(time.Minute).Format(time.RFC3339)
 	page := obj{"id": "p", "last_edited_time": fresh, "parent": map[string]any{"type": "workspace"}}
 	if _, _, _, err := c.ingestPage(ctx, st, page, ingestPageOptions{FetchBlocks: true}); err != nil {
@@ -183,7 +183,7 @@ func TestUpgradeRefetchesBlocksBehindAdvancedMetadata(t *testing.T) {
 	text, fetches := "revision B body", 0
 	server := revisionBlockServer(t, &text, &fetches)
 	seedArchivedPage(t, st, revisionB, "revision A body", "complete")
-	c := Client{BaseURL: server.URL, HTTP: server.Client(), Token: "fixture", Incremental: true}
+	c := Client{BaseURL: server.URL, HTTP: server.Client(), Token: "fixture"}
 	page := obj{"id": "p", "last_edited_time": revisionB, "parent": map[string]any{"type": "workspace"}}
 	if _, _, _, err := c.ingestPage(ctx, st, page, ingestPageOptions{FetchBlocks: true}); err != nil {
 		t.Fatal(err)

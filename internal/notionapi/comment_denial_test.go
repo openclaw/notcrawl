@@ -61,7 +61,7 @@ func TestEndpointCommentDenialDoesNotSuppressNextRunProbe(t *testing.T) {
 	t.Cleanup(func() { st.Close() })
 	mode, blocks, comments := "endpoint-denied", 0, 0
 	server := commentAccessServer(t, &mode, &blocks, &comments)
-	c := Client{BaseURL: server.URL, HTTP: server.Client(), Token: "fixture", Incremental: true}
+	c := Client{BaseURL: server.URL, HTTP: server.Client(), Token: "fixture"}
 
 	s, err := c.Sync(ctx, st)
 	if err != nil {
@@ -102,7 +102,7 @@ func TestPageCommentDenialBacksOffForADay(t *testing.T) {
 	t.Cleanup(func() { st.Close() })
 	mode, blocks, comments := "page-denied", 0, 0
 	server := commentAccessServer(t, &mode, &blocks, &comments)
-	c := Client{BaseURL: server.URL, HTTP: server.Client(), Token: "fixture", Incremental: true}
+	c := Client{BaseURL: server.URL, HTTP: server.Client(), Token: "fixture"}
 
 	s, err := c.Sync(ctx, st)
 	if err != nil {
@@ -112,11 +112,15 @@ func TestPageCommentDenialBacksOffForADay(t *testing.T) {
 		t.Fatalf("run 1: denied=%v unavailable=%d comment requests=%d", s.CommentAccessDenied, s.CommentsUnavailable, comments)
 	}
 	mode = "allowed"
+	// Retry the block walk for the same revision, as for an unlisted child.
+	if err := st.SetSyncState(ctx, SourceName, "page_blocks", "p1", "rev:"+revisionA+";nested"); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := c.Sync(ctx, st); err != nil {
 		t.Fatal(err)
 	}
-	if comments != 1 {
-		t.Fatalf("page-level denial retried within a day: requests=%d", comments)
+	if comments != 1 || blocks != 2 {
+		t.Fatalf("page-level denial ignored on block retry: requests=%d blocks=%d", comments, blocks)
 	}
 	if err := st.SetSyncState(ctx, SourceName, "page_comments_unavailable", "p1", time.Now().Add(-25*time.Hour).Format(time.RFC3339Nano)); err != nil {
 		t.Fatal(err)

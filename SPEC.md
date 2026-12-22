@@ -78,12 +78,41 @@ cleanup or access-control feature.
 API sync uses `NOTION_TOKEN` by default. It must:
 
 1. search/list pages and data sources visible to the integration
-2. recursively fetch block children
+2. recursively fetch block children for new, changed, restored or incomplete pages
 3. fetch users
 4. fetch comments where the integration has access
 5. obey `Retry-After` on rate limits
 6. store raw JSON plus normalized rows
 7. after a successful, nonempty full discovery, retire API page sources absent from both page search and all collection query results
+
+Every API sync discovers pages and collection rows, including rows missing from
+page search. Metadata and parent links refresh even when blocks are reused.
+An API block walk writes a `page_blocks` cursor of `rev:<last_edited_time>`
+on completion. Reuse requires matching live API metadata, incoming revision and
+marker. Missing revisions, legacy `complete` cursors and walks started within
+two minutes of the edit require another fetch. Invalidate completion before
+fetching so interrupted walks are retried. A newer revision discovered in a
+collection query refreshes the body even after page search has processed it.
+Recheck parent trees containing child pages missing from search because
+the parent revision alone cannot establish the freshness of those bodies.
+If a cached page disappears from discovery and its old location, check reused
+trees for a move before retiring the old copy. An incomplete child walk
+protects cached blocks under both current and previous parents.
+Discovery is limited to what the API reports. A child with no live archived
+record or link, omitted from discovery under an unchanged parent, requires
+rediscovery, a parent change or a `--full` walk to become visible.
+
+Check comments immediately for new, changed or restored pages. For unchanged pages, retry
+after 24 hours, oldest checks first, up to 400 pages per run. Deferred pages
+retain their previous check time. Report the cap and deferred count in text
+when work remains and in `sync --json` as `comment_recheck_limit` and
+`comments_deferred`. A denied page is unavailable until the daily retry.
+An endpoint-wide denial stops requests for the run without a daily backoff.
+`--full` bypasses revision reuse and the daily comment schedule.
+
+`sync --json` emits one JSON object per completed source on stdout. A missing
+Desktop cache yields a skipped source in all-source mode. Explicit Desktop
+sync and `tap` fail with guidance to run `notcrawl doctor`.
 
 Omission reconciliation records `complete-authoritative-enumeration` on the
 API page source, retires its API blocks and comments with `parent-delete-event`,
@@ -141,6 +170,10 @@ sync remains the stable integration path.
 ## SQLite Archive
 
 SQLite is canonical. Markdown is generated output.
+
+When several sources cover a record, the archive keeps fallback copies.
+A missing copy permits normal discovery. A SQLite error while reading a copy
+stops the operation so the stored payload can be recovered.
 
 Store startup must enable WAL, foreign keys, a busy timeout, normal
 synchronous writes, in-memory temp storage, and the crawler query indexes needed
@@ -221,8 +254,9 @@ pages/**/*.md
 `publish` writes a snapshot and optionally commits/pushes it. `--tag` attaches
 an immutable Git checkpoint to the resulting commit.
 
-`subscribe` clones a snapshot repo, writes reader config, and imports data into
-SQLite without requiring Notion credentials.
+`subscribe` fetches the selected branch into the share checkout and imports
+the snapshot into SQLite without requiring Notion credentials. Command-line
+overrides apply to that invocation. Set `[share]` in the config to persist them.
 
 `update` pulls the latest snapshot and imports it. `update --ref REF` reads the
 manifest and table objects at a tag, commit, or branch without changing the

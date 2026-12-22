@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"github.com/alecthomas/kong"
@@ -15,15 +16,13 @@ type notcrawlRootArgs struct {
 	Args    []string `arg:"" optional:"" passthrough:"partial" name:"command" help:"Command and arguments."`
 }
 
-func parseKongArgs(target any, args []string, name string, stdout, stderr io.Writer, options ...kong.Option) error {
-	opts := []kong.Option{
+func parseKongArgs(target any, args []string, name string, stdout, stderr io.Writer) error {
+	parser, err := kong.New(target,
 		kong.Name(name),
 		kong.NoDefaultHelp(),
 		kong.Writers(stdout, stderr),
 		kong.Exit(func(int) {}),
-	}
-	opts = append(opts, options...)
-	parser, err := kong.New(target, opts...)
+	)
 	if err != nil {
 		return err
 	}
@@ -32,10 +31,6 @@ func parseKongArgs(target any, args []string, name string, stdout, stderr io.Wri
 }
 
 func rootHelpRequested(args []string, valueFlags ...string) bool {
-	valueFlagSet := make(map[string]struct{}, len(valueFlags))
-	for _, flag := range valueFlags {
-		valueFlagSet[flag] = struct{}{}
-	}
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		if arg == "--help" || arg == "-h" || (arg == "help" && i == len(args)-1) {
@@ -44,13 +39,8 @@ func rootHelpRequested(args []string, valueFlags ...string) bool {
 		if !strings.HasPrefix(arg, "-") {
 			return false
 		}
-		if name, ok := strings.CutPrefix(arg, "--"); ok {
-			if strings.Contains(name, "=") {
-				continue
-			}
-			if _, ok := valueFlagSet[name]; ok {
-				i++
-			}
+		if name, ok := strings.CutPrefix(arg, "--"); ok && slices.Contains(valueFlags, name) {
+			i++
 		}
 	}
 	return false
@@ -66,25 +56,12 @@ func hasHelpArg(args []string) bool {
 }
 
 func normalizeSingleDashLongFlags(args []string, names ...string) []string {
-	allowed := make(map[string]struct{}, len(names))
-	for _, name := range names {
-		allowed[name] = struct{}{}
-	}
-	out := make([]string, len(args))
+	out := slices.Clone(args)
 	for i, arg := range args {
-		if strings.HasPrefix(arg, "--") || !strings.HasPrefix(arg, "-") || strings.HasPrefix(arg, "-=") {
-			out[i] = arg
-			continue
-		}
-		name := strings.TrimPrefix(arg, "-")
-		if before, _, ok := strings.Cut(name, "="); ok {
-			name = before
-		}
-		if _, ok := allowed[name]; ok {
+		flag, _, _ := strings.Cut(arg, "=")
+		if name, ok := strings.CutPrefix(flag, "-"); ok && slices.Contains(names, name) {
 			out[i] = "-" + arg
-			continue
 		}
-		out[i] = arg
 	}
 	return out
 }
@@ -116,9 +93,9 @@ Commands:
   report                    Show recent archive activity
   maintain [--vacuum]       Rebuild FTS and optimize SQLite indexes
   sync --source desktop     Ingest Notion Desktop cache
-  sync --source api         Ingest through the official Notion API
+  sync --source api         Sync changed API pages (--full refetches all)
   sync --source notion-mcp  Repair known pages through the Codex Notion connector
-  sync --source all         Run enabled sources
+  sync --source all         Run enabled sources (--json for per-source summaries)
   tap                       Legacy-friendly alias for sync --source desktop
   export-md                 Render normalized Markdown from SQLite
   databases                 List crawled Notion databases

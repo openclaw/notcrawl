@@ -30,6 +30,7 @@ type Source struct {
 	Snapshot  string
 	Available bool
 	SizeBytes int64
+	Modified  time.Time
 }
 
 type Summary struct {
@@ -55,7 +56,7 @@ func Inspect(path string) (Source, error) {
 	if info.IsDir() {
 		return Source{Path: path, Available: false}, fmt.Errorf("desktop path is a directory, expected notion.db: %s", path)
 	}
-	return Source{Path: path, Available: true, SizeBytes: info.Size()}, nil
+	return Source{Path: path, Available: true, SizeBytes: info.Size(), Modified: info.ModTime()}, nil
 }
 
 func Ingest(ctx context.Context, st *store.Store, path, cacheDir string, spaceIDs []string) (Summary, error) {

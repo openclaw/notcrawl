@@ -12,7 +12,6 @@ type Store struct {
 	db               *sql.DB
 	tx               *sql.Tx
 	path             string
-	deferredFTS      int
 	deferredFTSPages map[string]bool
 }
 

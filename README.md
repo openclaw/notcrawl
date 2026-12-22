@@ -34,8 +34,6 @@ notcrawl export-md
 
 The sync reads a snapshot of Notion's local cache. Search uses the SQLite FTS5 index, and `export-md` writes the normalized archive under `~/.notcrawl/pages`.
 
-Run `notcrawl doctor` if the desktop cache is not found.
-
 An explicit `sync --source desktop` (or `tap`) fails when `notion.db` is missing and points you to `notcrawl doctor`, so a wrong path no longer looks like an empty workspace. The default all-source `sync` prints a notice and continues with the other enabled sources.
 
 ## Choose a source
@@ -63,7 +61,13 @@ Verbose diagnostics go to stderr and report source phases, elapsed time, and cou
 
 Official API requests have a 60-second timeout. Read-only requests retry transient failures, including request timeouts, up to four total attempts while the sync context remains active. Canceling the sync or reaching its caller deadline stops retries.
 
-API sync is incremental by default. A page whose `last_edited_time` matches the revision recorded by its last complete block sync keeps its stored block tree instead of being refetched; pass `--full` to refetch everything. Archives written by earlier releases have no recorded revision, so the first sync after upgrading refetches each API page once. Notion reports `last_edited_time` to the minute, so a page whose block sync started within two minutes of its last edit is fetched once more on the next run; an edit later in that same minute cannot hide behind an unchanged revision. Comments on unchanged pages are rechecked at most once a day, capped at 400 pages per run, so a large backlog drains over a day of hourly runs. Pages whose own comments are denied or missing are retried daily and are never counted as complete. When the integration lacks the comments capability altogether, the first endpoint-level 403 stops comment requests for the rest of that run instead of repeating the same denied call for every page; nothing is recorded per page, so the next run checks again. Add `--json` to print one JSON line of source health per selected source, including pending and unavailable comment counts and a Desktop source the default sync skipped; with `--json` every stdout line is JSON.
+API sync is incremental by default. It still runs page search and collection queries on every sync to check for moves and deletions. A complete block tree can be reused only for the same page revision. The first sync after upgrading refetches each page once because older archives have no revision on their completion markers. Notion rounds edit times to the minute, so sync rechecks a page fetched within two minutes of its last edit. Run `notcrawl sync --source api --full` to refetch all blocks and comments.
+
+If a page disappears from discovery and its previous location, sync may need to revisit every cached tree to find a move. This extra block check leaves the comment schedule intact. After granting access or restoring a page, run `notcrawl sync --source api --full` if a child is missing. Notion can omit the child from search and collection results without changing its parent’s revision. When the archive has no live copy or link for that child, incremental sync has no way to detect the change.
+
+New and changed pages get immediate comment checks. Sync rechecks unchanged pages daily, up to 400 per run, oldest first. If it reaches the limit with work left, it reports the deferred page count and continues on the next run. A page-level denial is retried daily. If the integration lacks comment access altogether, sync stops requesting comments for that run and tries again on the next run.
+
+Use `sync --json` for one JSON line per selected source, including a skipped Desktop cache. API output includes `comment_recheck_limit`, `comments_deferred` (pages delayed by the cap), `comments_pending` (pages without a successful check in the past day), `comments_unavailable` and `comment_access_denied`.
 
 When Notion marks a collection query incomplete, such as when a data source
 query hits Notion's 10,000-row limit, sync warns about the partial results,
@@ -88,7 +92,7 @@ Markdown exports preserve archived HTTP(S) destinations for bookmarks, embeds, l
 
 API simple tables render as Markdown tables from their archived cell values. Tables without column headers receive an empty Markdown header; cell whitespace is normalized. Existing archives can export these tables without resyncing. Run `notcrawl maintain` to rebuild search entries for previously archived table cells.
 
-API text preserves word and punctuation boundaries across inline formatting changes. Run `notcrawl sync --source api` and then `notcrawl export-md` to repair text previously archived with extra spaces between formatted spans.
+API text preserves word and punctuation boundaries across inline formatting changes. Run `notcrawl sync --source api --full` and then `notcrawl export-md` to repair text previously archived with extra spaces between formatted spans.
 
 API code blocks retain indentation and line breaks, with Markdown fences that safely contain embedded backticks. The same resync and export commands repair previously flattened code blocks.
 
@@ -126,8 +130,6 @@ The main commands are:
 Run `notcrawl --help` for the full command summary.
 
 `sql` accepts one SELECT, WITH, or PRAGMA statement and opens the archive read-only. Leading comments, multiline queries, and quoted punctuation are supported. It never creates or migrates the archive; run `sync` first to prepare a new archive or upgrade an older schema.
-
-`export-md`, `report`, and `databases` also open the archive read-only, so they can run while a sync is writing. Like `sql`, they never create or migrate the archive and ask you to run `sync` first when it is missing or lacks the tables and columns they read.
 
 ## Share an archive
 
@@ -200,7 +202,10 @@ snapshots still contain the complete local Notion database. API and MCP sync
 are unaffected. For a new Desktop-only archive, use separate `db_path`,
 `cache_dir`, and `markdown_dir` settings and disable the API and MCP sources.
 
-Interactive terminal runs check for a newer release once per day. `notcrawl check-update` checks immediately; set `NOTCRAWL_NO_UPDATE_CHECK=1` or `CRAWLKIT_NO_UPDATE_CHECK=1` to disable the passive check.
+Interactive terminal runs and `notcrawl check-update` reuse the daily release
+check. Run `notcrawl check-update --force` to bypass the cache. Set
+`NOTCRAWL_NO_UPDATE_CHECK=1` or `CRAWLKIT_NO_UPDATE_CHECK=1` to disable the
+passive check.
 
 ## Safety model
 
@@ -229,7 +234,7 @@ See [`SPEC.md`](SPEC.md) for the data model and archive contracts. Maintainers c
 
 ## Development
 
-Go 1.27.1 or newer is required. Builds and CI select the patched Go 1.27.4 toolchain through `go.mod`.
+Go 1.27.1 or newer is required. Builds and CI select the patched Go 1.27.5 toolchain through `go.mod`.
 
 ```sh
 make build

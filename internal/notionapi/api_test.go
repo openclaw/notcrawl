@@ -52,6 +52,8 @@ func TestSyncIngestsDatabasesAndRows(t *testing.T) {
 				http.Error(w, "invalid test request", http.StatusBadRequest)
 				return
 			}
+		case "/blocks/page1/children", "/comments":
+			_, _ = w.Write([]byte(`{"object":"list","results":[],"has_more":false}`))
 		case "/databases/db1/query":
 			_, _ = w.Write([]byte(`{
 				"object":"list",
@@ -148,6 +150,8 @@ func TestSyncIngestsCurrentDataSourcesAndRows(t *testing.T) {
 				http.Error(w, "invalid test request", http.StatusBadRequest)
 				return
 			}
+		case "/blocks/page1/children", "/comments":
+			_, _ = w.Write([]byte(`{"object":"list","results":[],"has_more":false}`))
 		case "/data_sources/ds1/query":
 			_, _ = w.Write([]byte(`{
 				"object":"list",

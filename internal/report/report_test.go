@@ -10,6 +10,21 @@ import (
 	"github.com/openclaw/notcrawl/internal/store"
 )
 
+func TestEmptyReportUsesEmptyLists(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "empty.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	report, err := Build(t.Context(), st, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.TopCollections == nil || report.TopSpaces == nil || report.RecentPages == nil {
+		t.Fatal("empty report lists would encode as null")
+	}
+}
+
 func TestBuildReport(t *testing.T) {
 	ctx := context.Background()
 	st, err := store.Open(filepath.Join(t.TempDir(), "notcrawl.db"))

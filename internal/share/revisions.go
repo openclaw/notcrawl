@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/openclaw/notcrawl/internal/store"
@@ -21,10 +20,6 @@ var revisionTables = []string{
 	"comments",
 	"raw_records",
 	"record_sources",
-}
-
-func tableRetainsRevisions(table string) bool {
-	return slices.Contains(revisionTables, table)
 }
 
 func retainChangedRevision(ctx context.Context, db *sql.Tx, table string, incoming, previous map[string]any, reason string) (bool, error) {

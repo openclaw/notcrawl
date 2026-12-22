@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"flag"
@@ -56,6 +57,10 @@ func runTUI(ctx context.Context, stdout io.Writer, cfg config.Config, args []str
 	refreshRows := func(ctx context.Context) ([]tui.Row, error) {
 		return tuiRows(ctx, cfg, *kind, *limit)
 	}
+	source, location := tui.SourceLocal, cfg.DBPath
+	if strings.TrimSpace(cfg.Share.Remote) != "" {
+		source, location = tui.SourceRemote, cfg.Share.Remote
+	}
 	return tui.Browse(ctx, tui.BrowseOptions{
 		AppName:        "notcrawl",
 		Title:          "notcrawl archive",
@@ -64,24 +69,10 @@ func runTUI(ctx context.Context, stdout io.Writer, cfg config.Config, args []str
 		Refresh:        refreshRows,
 		JSON:           *jsonOut,
 		Layout:         tui.LayoutDocument,
-		SourceKind:     archiveSourceKind(cfg),
-		SourceLocation: archiveSourceLocation(cfg),
+		SourceKind:     source,
+		SourceLocation: location,
 		Stdout:         stdout,
 	})
-}
-
-func archiveSourceKind(cfg config.Config) string {
-	if strings.TrimSpace(cfg.Share.Remote) != "" {
-		return tui.SourceRemote
-	}
-	return tui.SourceLocal
-}
-
-func archiveSourceLocation(cfg config.Config) string {
-	if strings.TrimSpace(cfg.Share.Remote) != "" {
-		return cfg.Share.Remote
-	}
-	return cfg.DBPath
 }
 
 func tuiRows(ctx context.Context, cfg config.Config, kind string, limit int) ([]tui.Row, error) {
@@ -95,27 +86,24 @@ func tuiRows(ctx context.Context, cfg config.Config, kind string, limit int) ([]
 	defer st.Close()
 	pageTitles, _ := st.PageTitles(ctx)
 	spaceNames, _ := st.SpaceNames(ctx)
-	blockParents, _ := st.BlockParents(ctx)
 	collections, err := st.Collections(ctx)
 	if err != nil {
 		return nil, err
 	}
 	collectionNames := collectionNameMap(collections)
 	var rows []tui.Row
-	switch strings.ToLower(strings.TrimSpace(kind)) {
-	case "", "all":
+	switch filter := strings.ToLower(strings.TrimSpace(kind)); filter {
+	case "", "all", "pages", "page":
 		pages, err := st.Pages(ctx)
 		if err != nil {
 			return nil, err
 		}
-		rows = append(rows, pageTUIRows(pages, limit, pageTitles, collectionNames, spaceNames, blockParents, pagePreviews(ctx, st, pages, limit))...)
-		rows = append(rows, collectionTUIRows(collections, collectionBrowserLimit(limit), pageTitles, collectionNames, spaceNames)...)
-	case "pages", "page":
-		pages, err := st.Pages(ctx)
-		if err != nil {
-			return nil, err
+		blockParents, _ := st.BlockParents(ctx)
+		previews := pagePreviews(ctx, st, pages[:min(limit, len(pages))])
+		rows = append(rows, pageTUIRows(pages, limit, pageTitles, collectionNames, spaceNames, blockParents, previews)...)
+		if filter == "" || filter == "all" {
+			rows = append(rows, collectionTUIRows(collections, min(limit, 50), pageTitles, collectionNames, spaceNames)...)
 		}
-		rows = append(rows, pageTUIRows(pages, limit, pageTitles, collectionNames, spaceNames, blockParents, pagePreviews(ctx, st, pages, limit))...)
 	case "databases", "database", "collections", "collection":
 		rows = append(rows, collectionTUIRows(collections, limit, pageTitles, collectionNames, spaceNames)...)
 	default:
@@ -124,25 +112,13 @@ func tuiRows(ctx context.Context, cfg config.Config, kind string, limit int) ([]
 	return rows, nil
 }
 
-func collectionBrowserLimit(limit int) int {
-	if limit <= 0 {
-		return 50
-	}
-	return min(limit, 50)
-}
-
 func pageTUIRows(pages []store.Page, limit int, pageTitles map[string]string, collectionNames map[string]string, spaceNames map[string]string, blockParents map[string]store.ParentRef, previews map[string]string) []tui.Row {
-	if limit > len(pages) {
-		limit = len(pages)
-	}
+	limit = min(limit, len(pages))
 	items := make([]tui.Row, 0, limit)
 	for _, page := range pages[:limit] {
-		title := strings.TrimSpace(page.Title)
-		if title == "" {
-			title = page.ID
-		}
+		title := cmp.Or(strings.TrimSpace(page.Title), page.ID)
 		space := firstNonEmpty(spaceNames[page.SpaceID], page.SpaceID)
-		parent := cleanNotionParentLabel(firstNonEmpty(notionParentLabel(page.ParentTable, page.ParentID, pageTitles, collectionNames, spaceNames, blockParents), notionWorkspaceParent(space)), space)
+		parent := cleanNotionParentLabel(notionParentLabel(page.ParentTable, page.ParentID, pageTitles, collectionNames, spaceNames, blockParents), space)
 		preview := previews[page.ID]
 		items = append(items, tui.Row{
 			Source:    "notion",
@@ -171,17 +147,12 @@ func pageTUIRows(pages []store.Page, limit int, pageTitles map[string]string, co
 }
 
 func collectionTUIRows(collections []store.Collection, limit int, pageTitles map[string]string, collectionNames map[string]string, spaceNames map[string]string) []tui.Row {
-	if limit > len(collections) {
-		limit = len(collections)
-	}
+	limit = min(limit, len(collections))
 	items := make([]tui.Row, 0, limit)
 	for _, collection := range collections[:limit] {
-		title := strings.TrimSpace(collection.Name)
-		if title == "" {
-			title = collection.ID
-		}
+		title := cmp.Or(strings.TrimSpace(collection.Name), collection.ID)
 		space := firstNonEmpty(spaceNames[collection.SpaceID], collection.SpaceID)
-		parent := cleanNotionParentLabel(firstNonEmpty(notionParentLabel(collection.ParentTable, collection.ParentID, pageTitles, collectionNames, spaceNames, nil), notionWorkspaceParent(space)), space)
+		parent := cleanNotionParentLabel(notionParentLabel(collection.ParentTable, collection.ParentID, pageTitles, collectionNames, spaceNames, nil), space)
 		preview := collectionPreview(collection, space, parent)
 		items = append(items, tui.Row{
 			Source:    "notion",
@@ -205,12 +176,9 @@ func collectionTUIRows(collections []store.Collection, limit int, pageTitles map
 	return items
 }
 
-func pagePreviews(ctx context.Context, st *store.Store, pages []store.Page, limit int) map[string]string {
-	if limit > len(pages) {
-		limit = len(pages)
-	}
-	out := make(map[string]string, limit)
-	for _, page := range pages[:limit] {
+func pagePreviews(ctx context.Context, st *store.Store, pages []store.Page) map[string]string {
+	out := make(map[string]string, len(pages))
+	for _, page := range pages {
 		blocks, err := st.PageBlocks(ctx, page.ID)
 		if err != nil {
 			continue
@@ -342,11 +310,7 @@ func notionWorkspaceParent(space string) string {
 func collectionNameMap(collections []store.Collection) map[string]string {
 	out := make(map[string]string, len(collections))
 	for _, collection := range collections {
-		name := strings.TrimSpace(collection.Name)
-		if name == "" {
-			name = collection.ID
-		}
-		out[collection.ID] = name
+		out[collection.ID] = cmp.Or(strings.TrimSpace(collection.Name), collection.ID)
 	}
 	return out
 }
@@ -372,7 +336,7 @@ func notionParentLabel(parentTable, parentID string, pageTitles map[string]strin
 		case "page":
 			return firstNonEmpty(pageTitles[parentID], readableNotionParentFallback(parentID))
 		case "block":
-			if title := firstNonEmpty(pageTitles[parentID], ""); title != "" {
+			if title := strings.TrimSpace(pageTitles[parentID]); title != "" {
 				return title
 			}
 			if parent, ok := blockParents[parentID]; ok {
@@ -384,13 +348,11 @@ func notionParentLabel(parentTable, parentID string, pageTitles map[string]strin
 		case "collection", "database", "data_source":
 			return firstNonEmpty(collectionNames[parentID], readableNotionParentFallback(parentID))
 		case "space", "team", "workspace":
-			if spaceNames != nil {
-				if name := firstNonEmpty(spaceNames[parentID], ""); name != "" {
-					return notionWorkspaceParent(name)
-				}
+			if name := strings.TrimSpace(spaceNames[parentID]); name != "" {
+				return notionWorkspaceParent(name)
 			}
 		}
-		return firstNonEmpty(readableNotionParentFallback(parentID), "")
+		return readableNotionParentFallback(parentID)
 	}
 	return ""
 }
@@ -405,7 +367,7 @@ func readableNotionParentFallback(parentID string) string {
 
 func cleanNotionParentLabel(label, workspace string) string {
 	label = strings.TrimSpace(label)
-	if label == "" || noisyNotionLabel(label) {
+	if noisyNotionLabel(label) {
 		return notionWorkspaceParent(workspace)
 	}
 	return label
@@ -445,8 +407,8 @@ func looksLikeNotionID(value string) bool {
 
 func firstNonEmpty(values ...string) string {
 	for _, value := range values {
-		if strings.TrimSpace(value) != "" {
-			return strings.TrimSpace(value)
+		if trimmed := strings.TrimSpace(value); trimmed != "" {
+			return trimmed
 		}
 	}
 	return ""

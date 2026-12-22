@@ -10,28 +10,14 @@ import (
 )
 
 func renderBlocks(b *strings.Builder, pageID string, blocks []store.Block) {
-	children := map[string][]store.Block{}
-	for _, block := range blocks {
-		if block.ID == pageID {
-			continue
-		}
-		parent := block.ParentID
-		children[parent] = append(children[parent], block)
-	}
-	for parent := range children {
-		store.SortBlockSiblings(children[parent])
-	}
+	children := store.BlockChildren(pageID, blocks)
 
 	renderChildren(b, pageID, children, "")
 	if len(children[pageID]) == 0 {
-		var loose []store.Block
 		for _, block := range blocks {
 			if block.ID != pageID && block.ParentID != pageID {
-				loose = append(loose, block)
+				renderBlock(b, block, "")
 			}
-		}
-		for _, block := range loose {
-			renderBlock(b, block, "")
 		}
 	}
 }

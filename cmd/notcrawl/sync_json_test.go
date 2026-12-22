@@ -12,9 +12,11 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/openclaw/notcrawl/internal/config"
 	"github.com/openclaw/notcrawl/internal/notionmcp"
+	"github.com/openclaw/notcrawl/internal/store"
 )
 
 func syncJSONAPIServer(t *testing.T) *httptest.Server {
@@ -170,5 +172,112 @@ max_pages = 10
 	}
 	if strings.Contains(stdout.String(), dir) {
 		t.Fatalf("local path leaked: %s", stdout.String())
+	}
+}
+
+func TestSyncCommentLimitContinuesOldestFirst(t *testing.T) {
+	const revision = "2026-01-01T00:00:00Z"
+	const size = 401
+	var pages []map[string]any
+	requests := map[string]int{}
+	legacyWalks, unknownWalks := 0, 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/search":
+			var body struct{ Filter struct{ Value string } }
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Error(err)
+			}
+			if body.Filter.Value == "page" {
+				_ = json.NewEncoder(w).Encode(map[string]any{"results": pages, "has_more": false})
+				return
+			}
+		case "/comments":
+			requests[r.URL.Query().Get("block_id")]++
+		case "/blocks/p399/children":
+			unknownWalks++
+		case "/blocks/p400/children":
+			legacyWalks++
+		case "/users":
+		default:
+			t.Errorf("unexpected request: %s", r.URL.Path)
+		}
+		fmt.Fprint(w, `{"results":[],"has_more":false}`)
+	}))
+	t.Cleanup(server.Close)
+	cfgPath := syncTraceAPIConfig(t, server.URL)
+	cfg, err := config.Load(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	st, err := store.Open(cfg.DBPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	edited, _ := time.Parse(time.RFC3339, revision)
+	if err := st.WithTransaction(ctx, func() error {
+		for i := range size {
+			id := fmt.Sprintf("p%03d", i)
+			page := map[string]any{"id": id, "last_edited_time": revision}
+			lastEdited := edited.UnixMilli()
+			if id == "p399" {
+				delete(page, "last_edited_time")
+				lastEdited = 0
+			}
+			pages = append(pages, page)
+			if err := st.UpsertPage(ctx, store.Page{ID: id, Source: "api", Alive: true, LastEditedTime: lastEdited}); err != nil {
+				return err
+			}
+			marker := "rev:" + revision
+			if id == "p400" {
+				marker = "complete" // An upgrade refetch still respects the comment budget.
+			}
+			if err := st.SetSyncState(ctx, "api", "page_blocks", id, marker); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	syncAPI := func(extra ...string) string {
+		t.Helper()
+		var stdout bytes.Buffer
+		args := append([]string{"--config", cfgPath, "sync", "--source", "api"}, extra...)
+		if err := run(ctx, args, &stdout, &bytes.Buffer{}); err != nil {
+			t.Fatal(err)
+		}
+		return stdout.String()
+	}
+	out := syncAPI("--json")
+	var health map[string]any
+	if err := json.Unmarshal([]byte(out), &health); err != nil || health["comment_recheck_limit"] != float64(400) || health["comments_deferred"] != float64(1) || health["comments_pending"] != float64(1) || len(requests) != 400 {
+		t.Fatalf("first run: %s requests=%d err=%v", out, len(requests), err)
+	}
+	if done, err := st.HasSyncState(ctx, "api", "page_comments", "p400"); err != nil || done {
+		t.Fatalf("deferred page marked complete: %t %v", done, err)
+	}
+	// Simulate daily runs. The first 400 are already due again.
+	yesterday := time.Now().Add(-25 * time.Hour)
+	if _, err := st.DB().Exec("update sync_state set cursor=?, synced_at=? where entity_type='page_comments'", yesterday.Format(time.RFC3339Nano), yesterday.UnixMilli()); err != nil {
+		t.Fatal(err)
+	}
+	out = syncAPI("--verbose")
+	if !strings.Contains(out, "400-page comment recheck limit") || !strings.Contains(out, "Deferred pages=1") || requests["p400"] != 1 {
+		t.Fatalf("second run: %s, last page requests=%d", out, requests["p400"])
+	}
+	out = syncAPI("--json")
+	if err := json.Unmarshal([]byte(out), &health); err != nil || health["comments_deferred"] != float64(0) || health["comments_pending"] != float64(0) {
+		t.Fatalf("third run: %s err=%v", out, err)
+	}
+	if legacyWalks != 1 || unknownWalks != 3 {
+		t.Fatalf("legacy walks=%d, unknown revision walks=%d", legacyWalks, unknownWalks)
+	}
+	for id, n := range requests {
+		if (id == "p400" && n != 1) || (id != "p400" && n != 2) {
+			t.Fatalf("page %s checked %d times", id, n)
+		}
 	}
 }

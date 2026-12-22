@@ -26,17 +26,12 @@ func (s *Store) refreshCommentFTS(ctx context.Context, commentID string) error {
 }
 
 func (s *Store) DeferPageFTS(ctx context.Context, fn func() error) error {
-	outer := s.deferredFTS == 0
-	if outer {
-		s.deferredFTSPages = map[string]bool{}
+	if s.deferredFTSPages != nil {
+		return fn()
 	}
-	s.deferredFTS++
+	pages := map[string]bool{}
+	s.deferredFTSPages = pages
 	err := fn()
-	s.deferredFTS--
-	if !outer {
-		return err
-	}
-	pages := s.deferredFTSPages
 	s.deferredFTSPages = nil
 	if err != nil {
 		return err
@@ -53,10 +48,7 @@ func (s *Store) markPageFTS(ctx context.Context, pageID string) error {
 	if pageID == "" {
 		return nil
 	}
-	if s.deferredFTS > 0 {
-		if s.deferredFTSPages == nil {
-			s.deferredFTSPages = map[string]bool{}
-		}
+	if s.deferredFTSPages != nil {
 		s.deferredFTSPages[pageID] = true
 		return nil
 	}
@@ -89,7 +81,6 @@ func (s *Store) refreshPageFTS(ctx context.Context, pageID string) error {
 
 func pageBlockTextParts(pageID string, blocks []Block, apiBlocksSynced bool) []string {
 	blocks = PreferredPageContentBlocks(blocks, apiBlocksSynced)
-	children := map[string][]Block{}
 	for i := range blocks {
 		block := &blocks[i]
 		if block.Type == "table_row" && strings.TrimSpace(block.Text) == "" {
@@ -97,14 +88,8 @@ func pageBlockTextParts(pageID string, blocks []Block, apiBlocksSynced bool) []s
 				block.Text = strings.Join(cells, " ")
 			}
 		}
-		if block.ID == pageID {
-			continue
-		}
-		children[block.ParentID] = append(children[block.ParentID], *block)
 	}
-	for parent := range children {
-		SortBlockSiblings(children[parent])
-	}
+	children := BlockChildren(pageID, blocks)
 
 	var parts []string
 	var appendChildren func(string)

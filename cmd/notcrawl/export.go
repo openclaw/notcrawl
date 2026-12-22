@@ -18,15 +18,14 @@ import (
 )
 
 func runExportMarkdown(ctx context.Context, stdout io.Writer, cfg config.Config) error {
-	// The exporter only reads the archive; Markdown files are its only writes.
-	st, err := openArchiveForRead(cfg.DBPath, "export-md")
+	st, err := store.Open(cfg.DBPath)
 	if err != nil {
 		return err
 	}
 	defer st.Close()
 	s, err := markdown.Exporter{Store: st, Dir: cfg.MarkdownDir}.Export(ctx)
 	if err != nil {
-		return archiveReadError("export-md", err)
+		return err
 	}
 	fmt.Fprintf(stdout, "exported %d pages to %s", s.Pages, cfg.MarkdownDir)
 	if s.IncompletePages > 0 {
@@ -37,14 +36,14 @@ func runExportMarkdown(ctx context.Context, stdout io.Writer, cfg config.Config)
 }
 
 func runDatabases(ctx context.Context, stdout io.Writer, cfg config.Config) error {
-	st, err := openArchiveForRead(cfg.DBPath, "databases")
+	st, err := store.Open(cfg.DBPath)
 	if err != nil {
 		return err
 	}
 	defer st.Close()
 	collections, err := st.Collections(ctx)
 	if err != nil {
-		return archiveReadError("databases", err)
+		return err
 	}
 	fmt.Fprintln(stdout, "id\tname\tsource")
 	for _, collection := range collections {

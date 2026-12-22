@@ -2,9 +2,23 @@
 
 ## Unreleased
 
-- Make official API sync incremental: pages whose `last_edited_time` is unchanged keep their stored block trees (`--full` refetches). The block completion marker now records the page revision it fetched, and markers written by earlier releases are not trusted, so the first sync after upgrading refetches each API page once. Because Notion reports `last_edited_time` to the minute, a page fetched within two minutes of its last edit is fetched once more on the next run before its blocks are reused. Comments on unchanged pages are rechecked daily within a 400-page budget per run, and an endpoint-level comment permission denial stops repeated calls for the rest of the run. `sync --json` reports per-source health, including pending and unavailable comments.
+- Reuse unchanged API page revisions after one upgrade refetch, with `--full` for a fresh crawl. Report deferred daily comment checks, add `sync --json`, and fail explicitly when a requested Desktop cache is missing. Thanks @MODS-Group! #256
 
-- Open the archive read-only for `export-md`, `report`, and `databases`; a missing archive, or one without the tables and columns this release reads, now asks you to run `sync` first instead of being created or migrated. Reject stray arguments on no-argument commands, and answer `--help` before loading config. An explicit `sync --source desktop` now fails on a missing `notion.db` instead of reporting an empty workspace; the default sync skips it with a notice.
+- Use CodeQL Action 4.39.7 for the upstream fix to token redaction in debug artifacts.
+
+## 0.6.15 - 2026-12-21
+
+**Highlights:** Protect archived copies when SQLite reads fail and fix four reachable Go standard-library vulnerabilities.
+
+- Report SQLite errors when reading fallback records so a failed read cannot silently replace or skip a stored copy.
+
+- Build with Go 1.27.5 to fix four reachable standard-library vulnerabilities while retaining the Go 1.27.1 minimum.
+
+- Update CrawlKit to 0.19.1, SQLite to 1.64.0, terminal rendering dependencies, and CodeQL to 4.39.5 while preserving the Go 1.27.1 minimum and SQLite-compatible libc pin. Thanks @dependabot! #258 #259 #260
+
+- Refresh Go support libraries and snapshot checks, and update CodeQL to 4.39.6. Thanks @dependabot! #262 #266
+
+- Wait seven days before Dependabot proposes routine Go module or GitHub Actions updates.
 
 ## 0.6.14 - 2026-12-05
 
