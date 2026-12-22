@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.7.0 - 2026-12-21
+
+**Highlights:** API sync is now incremental by default. The first sync after upgrading refetches everything once. Use `--full` to force a complete refresh. If Notion omits a child page from its parent, you may need `--full` once the child reappears under that parent without a change to the parent’s revision. The CodeQL update fixes token redaction in debug artifacts.
+
 - Reuse unchanged API page revisions after one upgrade refetch, with `--full` for a fresh crawl. Report deferred daily comment checks, add `sync --json`, and fail explicitly when a requested Desktop cache is missing. Thanks @MODS-Group! #256
 
 - Use CodeQL Action 4.39.7 for the upstream fix to token redaction in debug artifacts.
