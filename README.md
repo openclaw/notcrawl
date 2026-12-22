@@ -34,7 +34,7 @@ notcrawl export-md
 
 The sync reads a snapshot of Notion's local cache. Search uses the SQLite FTS5 index, and `export-md` writes the normalized archive under `~/.notcrawl/pages`.
 
-Run `notcrawl doctor` if the desktop cache is not found.
+An explicit `sync --source desktop` (or `tap`) fails when `notion.db` is missing and points you to `notcrawl doctor`, so a wrong path no longer looks like an empty workspace. The default all-source `sync` prints a notice and continues with the other enabled sources.
 
 ## Choose a source
 
@@ -61,6 +61,14 @@ Verbose diagnostics go to stderr and report source phases, elapsed time, and cou
 
 Official API requests have a 60-second timeout. Read-only requests retry transient failures, including request timeouts, up to four total attempts while the sync context remains active. Canceling the sync or reaching its caller deadline stops retries.
 
+API sync is incremental by default. It still runs page search and collection queries on every sync to check for moves and deletions. A complete block tree can be reused only for the same page revision. The first sync after upgrading refetches each page once because older archives have no revision on their completion markers. Notion rounds edit times to the minute, so sync rechecks a page fetched within two minutes of its last edit. Run `notcrawl sync --source api --full` to refetch all blocks and comments.
+
+If a page disappears from discovery and its previous location, sync may need to revisit every cached tree to find a move. This extra block check leaves the comment schedule intact. After granting access or restoring a page, run `notcrawl sync --source api --full` if a child is missing. Notion can omit the child from search and collection results without changing its parent’s revision. When the archive has no live copy or link for that child, incremental sync has no way to detect the change.
+
+New and changed pages get immediate comment checks. Sync rechecks unchanged pages daily, up to 400 per run, oldest first. If it reaches the limit with work left, it reports the deferred page count and continues on the next run. A page-level denial is retried daily. If the integration lacks comment access altogether, sync stops requesting comments for that run and tries again on the next run.
+
+Use `sync --json` for one JSON line per selected source, including a skipped Desktop cache. API output includes `comment_recheck_limit`, `comments_deferred` (pages delayed by the cap), `comments_pending` (pages without a successful check in the past day), `comments_unavailable` and `comment_access_denied`.
+
 When Notion marks a collection query incomplete, such as when a data source
 query hits Notion's 10,000-row limit, sync warns about the partial results,
 imports the returned rows, and keeps existing API pages that were not returned.
@@ -84,7 +92,7 @@ Markdown exports preserve archived HTTP(S) destinations for bookmarks, embeds, l
 
 API simple tables render as Markdown tables from their archived cell values. Tables without column headers receive an empty Markdown header; cell whitespace is normalized. Existing archives can export these tables without resyncing. Run `notcrawl maintain` to rebuild search entries for previously archived table cells.
 
-API text preserves word and punctuation boundaries across inline formatting changes. Run `notcrawl sync --source api` and then `notcrawl export-md` to repair text previously archived with extra spaces between formatted spans.
+API text preserves word and punctuation boundaries across inline formatting changes. Run `notcrawl sync --source api --full` and then `notcrawl export-md` to repair text previously archived with extra spaces between formatted spans.
 
 API code blocks retain indentation and line breaks, with Markdown fences that safely contain embedded backticks. The same resync and export commands repair previously flattened code blocks.
 

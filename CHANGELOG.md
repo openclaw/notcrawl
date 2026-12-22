@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Reuse unchanged API page revisions after one upgrade refetch, with `--full` for a fresh crawl. Report deferred daily comment checks, add `sync --json`, and fail explicitly when a requested Desktop cache is missing. Thanks @MODS-Group! #256
+
 - Use CodeQL Action 4.39.7 for the upstream fix to token redaction in debug artifacts.
 
 ## 0.6.15 - 2026-12-21

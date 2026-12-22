@@ -211,6 +211,12 @@ func TestSyncPreservesOmittedPagesWithoutCompleteDiscovery(t *testing.T) {
 				t.Fatal(err)
 			}
 			f.pages, f.collections, f.failure = []string{"first"}, true, failure
+			if failure == "/comments" {
+				// Make the previous check due so the incremental run hits the failure.
+				if err := st.ClearSyncState(ctx, SourceName, "page_comments", "first"); err != nil {
+					t.Fatal(err)
+				}
+			}
 			if failure == "empty" {
 				f.pages, f.collections = nil, false
 			}

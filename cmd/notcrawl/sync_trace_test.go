@@ -53,7 +53,8 @@ func TestSyncVerboseAPITraceAndRedaction(t *testing.T) {
 	defer server.Close()
 	configPath := syncTraceAPIConfig(t, server.URL+"/"+private)
 	var normalOut, normalErr bytes.Buffer
-	args := []string{"--config", configPath, "sync", "--source", "api"}
+	// Exercise the same requests, including the comment denial, on every run.
+	args := []string{"--config", configPath, "sync", "--source", "api", "--full"}
 	if err := run(context.Background(), args, &normalOut, &normalErr); err != nil {
 		t.Fatal(err)
 	}

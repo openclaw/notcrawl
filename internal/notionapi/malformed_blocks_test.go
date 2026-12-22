@@ -247,7 +247,7 @@ func TestBlockListingAcceptsEmptyBodies(t *testing.T) {
 			}))
 			t.Cleanup(server.Close)
 			client.BaseURL, client.HTTP = server.URL, server.Client()
-			count, warnings, err := client.walkBlocks(context.Background(), st, "page", "page", "")
+			count, warnings, err := client.walkBlocks(context.Background(), st, "page", "page", "", 0)
 			if err != nil || count != 1 || len(warnings) != 0 {
 				t.Fatalf("empty body: count=%d warnings=%v error=%v", count, warnings, err)
 			}

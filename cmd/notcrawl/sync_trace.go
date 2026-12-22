@@ -5,6 +5,8 @@ import (
 	"io"
 	"log/slog"
 	"time"
+
+	"github.com/openclaw/notcrawl/internal/notiondesktop"
 )
 
 type syncTrace struct {
@@ -41,6 +43,9 @@ func (t *syncTrace) finish(err error) error {
 	}
 	if err != nil {
 		t.emit(t.phase, "failed")
+		if errors.Is(err, notiondesktop.ErrUnavailable) {
+			return errors.New("desktop source unavailable: notion.db not found (run notcrawl doctor)")
+		}
 		// Upstream errors and warnings can contain URLs, identifiers, or content.
 		// The normal CLI retains them; verbose diagnostics never format them.
 		return errors.New("sync failed; verbose diagnostics omit private error details")

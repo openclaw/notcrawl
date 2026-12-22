@@ -93,9 +93,9 @@ Commands:
   report                    Show recent archive activity
   maintain [--vacuum]       Rebuild FTS and optimize SQLite indexes
   sync --source desktop     Ingest Notion Desktop cache
-  sync --source api         Ingest through the official Notion API
+  sync --source api         Sync changed API pages (--full refetches all)
   sync --source notion-mcp  Repair known pages through the Codex Notion connector
-  sync --source all         Run enabled sources
+  sync --source all         Run enabled sources (--json for per-source summaries)
   tap                       Legacy-friendly alias for sync --source desktop
   export-md                 Render normalized Markdown from SQLite
   databases                 List crawled Notion databases

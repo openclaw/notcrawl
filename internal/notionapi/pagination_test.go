@@ -32,13 +32,13 @@ func TestAPIPagination(t *testing.T) {
 			return len(items), err
 		}},
 		{"legacy-query", "/databases/database/query", "2022-06-28", func(ctx context.Context, c Client, st *store.Store) (int, error) {
-			return c.queryCollection(ctx, st, "database", &collectionDiscovery{seenPages: map[string]bool{}})
+			return c.queryCollection(ctx, st, "database", &collectionDiscovery{seenPages: map[string]bool{}, summary: &Summary{}})
 		}},
 		{"query", "/data_sources/database/query", "2026-03-11", func(ctx context.Context, c Client, st *store.Store) (int, error) {
-			return c.queryCollection(ctx, st, "database", &collectionDiscovery{seenPages: map[string]bool{}})
+			return c.queryCollection(ctx, st, "database", &collectionDiscovery{seenPages: map[string]bool{}, summary: &Summary{}})
 		}},
 		{"blocks", "/blocks/page/children", "2026-03-11", func(ctx context.Context, c Client, st *store.Store) (int, error) {
-			count, _, err := c.walkBlocks(ctx, st, "page", "page", "space")
+			count, _, err := c.walkBlocks(ctx, st, "page", "page", "space", 0)
 			return count, err
 		}},
 		{"comments", "/comments", "2026-03-11", func(ctx context.Context, c Client, st *store.Store) (int, error) {
@@ -59,6 +59,10 @@ func TestAPIPagination(t *testing.T) {
 				var calls atomic.Int32
 				next := ""
 				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					if strings.HasSuffix(endpoint.path, "/query") && (strings.HasPrefix(r.URL.Path, "/blocks/") || r.URL.Path == "/comments") {
+						fmt.Fprint(w, `{"results":[],"has_more":false}`)
+						return
+					}
 					call := int(calls.Add(1))
 					if r.URL.Path != endpoint.path || call > scenario.calls {
 						http.Error(w, "unexpected pagination request", http.StatusInternalServerError)
@@ -183,7 +187,7 @@ func TestBlockPaginationCursorsAreScopedToEachParent(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	count, _, err := (Client{BaseURL: server.URL, Token: "test-token", HTTP: server.Client()}).walkBlocks(context.Background(), st, "page", "page", "space")
+	count, _, err := (Client{BaseURL: server.URL, Token: "test-token", HTTP: server.Client()}).walkBlocks(context.Background(), st, "page", "page", "space", 0)
 	if err != nil || count != 6 || total.Load() != 6 {
 		t.Fatalf("nested pagination: count=%d calls=%d error=%v", count, total.Load(), err)
 	}

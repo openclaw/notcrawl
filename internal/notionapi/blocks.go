@@ -6,35 +6,144 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/openclaw/notcrawl/internal/notiontext"
 	"github.com/openclaw/notcrawl/internal/store"
 )
 
-func (c Client) walkBlocks(ctx context.Context, st *store.Store, pageID, parentID, spaceID string) (int, []string, error) {
+// pageBlocksMarker is the page_blocks cursor written after a complete block
+// walk. It names the page revision (last_edited_time) that the walk fetched, so
+// incremental sync can reuse a stored tree only for that exact revision.
+// Archives written before this marker was versioned store "complete", which
+// names no revision and is never trusted for reuse. Readers that only need to
+// know that a complete walk happened keep checking for the marker's presence.
+func pageBlocksMarker(lastEditedMS int64) string {
+	if lastEditedMS <= 0 {
+		return "rev:unknown"
+	}
+	return "rev:" + time.UnixMilli(lastEditedMS).UTC().Format(time.RFC3339Nano)
+}
+
+// revisionSettle is how long after a page's last_edited_time a block walk has to
+// start before its marker may be reused. Notion reports last_edited_time to the
+// minute, so an edit made later in that same minute leaves the revision
+// unchanged; the second minute absorbs clock skew between Notion and this host.
+const revisionSettle = 2 * time.Minute
+
+// completedBlocksMarker is the marker for a complete walk that started at
+// startedAt. A walk that began before its revision settled still proves the
+// tree is complete, but the marker is flagged unsettled so incremental sync
+// fetches the page once more instead of reusing it.
+func completedBlocksMarker(lastEditedMS int64, startedAt time.Time) string {
+	marker := pageBlocksMarker(lastEditedMS)
+	if lastEditedMS > 0 && startedAt.Before(time.UnixMilli(lastEditedMS).Add(revisionSettle)) {
+		return marker + ";unsettled"
+	}
+	return marker
+}
+
+type blockWalk struct {
+	retire           *store.Page
+	syncedAt         int64
+	marker           string
+	listedChildren   []string
+	unlistedChildren []string
+}
+
+// walkBlocks fetches the block tree of pageID. revision is the page's
+// last_edited_time as enumerated for this fetch; a complete walk records it in
+// the page_blocks marker.
+func (c Client) walkBlocks(ctx context.Context, st *store.Store, pageID, parentID, spaceID string, revision int64) (int, []string, error) {
+	startedAt := time.Now()
 	syncedAt, err := st.NextSourceSyncAt(ctx, "block", SourceName)
 	if err != nil {
 		return 0, nil, err
 	}
-	count, warnings, err := c.walkBlocksAt(ctx, st, pageID, parentID, spaceID, syncedAt)
+	walk := &blockWalk{syncedAt: syncedAt}
+	count, warnings, err := c.walkBlocksAt(ctx, st, pageID, parentID, spaceID, walk)
 	if err != nil {
 		return count, warnings, err
 	}
-	// A partial walk (some children batch was skipped, e.g. an unsupported
-	// block type) must not retire blocks this run never got a chance to
-	// re-fetch — otherwise a page that previously synced cleanly loses its
-	// existing content the moment it gains one unfetchable block.
-	if len(warnings) == 0 {
-		if err := writePageBatch(ctx, st, func() error {
-			if _, err := st.RetireSourcePageBlocksNotSyncedAt(ctx, SourceName, pageID, syncedAt); err != nil {
-				return err
+	// A partial walk cannot establish that unseen blocks were deleted.
+	if len(warnings) != 0 {
+		if c.pendingWalks != nil {
+			c.pendingWalks[pageID] = nil
+			for _, id := range walk.unlistedChildren {
+				c.pendingWalks[id] = nil
 			}
-			return st.SetSyncState(ctx, SourceName, "page_blocks", pageID, "complete")
-		}); err != nil {
-			return count, warnings, err
+		}
+		return count, warnings, nil
+	}
+	walk.marker = completedBlocksMarker(revision, startedAt)
+	if len(walk.unlistedChildren) > 0 {
+		// Rewalk even when the child returns to search. Only this parent
+		// can retire stale blocks previously stored under it.
+		walk.marker += ";nested"
+	}
+	if c.links != nil {
+		walk.listedChildren = append(walk.listedChildren, c.links.previous[pageID]...)
+	}
+	if len(walk.listedChildren) > 0 {
+		// Descendants may still belong to this parent. Preserve them until
+		// independent child walks have succeeded, regardless of search order.
+		c.pendingWalks[pageID] = walk
+		return count, nil, nil
+	}
+	return count, nil, walk.finish(ctx, st, pageID)
+}
+
+// A partial walk protects both current and former parents. Propagate
+// failures before retiring anything, even if a move reversed an edge.
+func (c Client) finishPendingWalks(ctx context.Context, st *store.Store, incompleteQuery bool) error {
+	parents := make(map[string][]string)
+	var incomplete []string
+	for id, walk := range c.pendingWalks {
+		if walk == nil {
+			incomplete = append(incomplete, id)
+			continue
+		}
+		for _, child := range walk.listedChildren {
+			parents[child] = append(parents[child], id)
 		}
 	}
-	return count, warnings, nil
+	if incompleteQuery || len(incomplete) > 0 {
+		// An incomplete destination may still contain a missing child.
+		for id := range c.links.unlocated {
+			incomplete = append(incomplete, id)
+		}
+	}
+	for len(incomplete) > 0 {
+		id := incomplete[0]
+		incomplete = incomplete[1:]
+		for _, parent := range parents[id] {
+			if c.pendingWalks[parent] != nil {
+				c.pendingWalks[parent] = nil
+				incomplete = append(incomplete, parent)
+			}
+		}
+	}
+	for id, walk := range c.pendingWalks {
+		if walk != nil {
+			if err := walk.finish(ctx, st, id); err != nil {
+				return err
+			}
+			delete(c.pendingWalks, id)
+		}
+	}
+	return nil
+}
+
+func (walk *blockWalk) finish(ctx context.Context, st *store.Store, pageID string) error {
+	if walk.retire != nil {
+		return retirePage(ctx, st, *walk.retire)
+	}
+	return writePageBatch(ctx, st, func() error {
+		if _, err := st.RetireSourcePageBlocksNotSyncedAt(ctx, SourceName, pageID, walk.syncedAt); err != nil {
+			return err
+		}
+		return st.SetSyncState(ctx, SourceName, "page_blocks", pageID, walk.marker)
+	})
 }
 
 // Each committed API batch includes its search projection; network requests
@@ -45,7 +154,7 @@ func writePageBatch(ctx context.Context, st *store.Store, write func() error) er
 	})
 }
 
-func (c Client) walkBlocksAt(ctx context.Context, st *store.Store, pageID, parentID, spaceID string, syncedAt int64) (int, []string, error) {
+func (c Client) walkBlocksAt(ctx context.Context, st *store.Store, pageID, parentID, spaceID string, walk *blockWalk) (int, []string, error) {
 	var count int
 	var warnings []string
 	cursor := ""
@@ -111,14 +220,32 @@ func (c Client) walkBlocksAt(ctx context.Context, st *store.Store, pageID, paren
 				Alive:          !block.bool("archived") && !block.bool("in_trash"),
 				Source:         SourceName,
 				RawJSON:        raw,
-				SyncedAt:       syncedAt,
+				SyncedAt:       walk.syncedAt,
 			})
+			// A discovered child page owns its own walk. Replaying it here
+			// would reassign cached blocks from the child to this parent.
+			if typ == "child_page" && c.pageIDs[block.string("id")] {
+				walk.listedChildren = append(walk.listedChildren, block.string("id"))
+				continue
+			}
 			if shouldFetchBlockChildren(block) {
 				children = append(children, block.string("id"))
 			}
 		}
 		if err := writePageBatch(ctx, st, func() error {
 			for _, block := range batch {
+				if c.links != nil && block.Alive {
+					// A link establishes location even when its contents are unreadable.
+					delete(c.links.unlocated, block.ID)
+				}
+				// An unlisted child's blocks can change owners here. If a later
+				// collection query discovers it, require a fresh independent walk.
+				if block.Type == "child_page" && !c.pageIDs[block.ID] {
+					walk.unlistedChildren = append(walk.unlistedChildren, block.ID)
+					if err := st.ClearSyncState(ctx, SourceName, "page_blocks", block.ID); err != nil {
+						return err
+					}
+				}
 				if err := st.UpsertBlock(ctx, block); err != nil {
 					return err
 				}
@@ -129,7 +256,7 @@ func (c Client) walkBlocksAt(ctx context.Context, st *store.Store, pageID, paren
 		}
 		count += len(batch)
 		for _, childID := range children {
-			n, childWarnings, err := c.walkBlocksAt(ctx, st, pageID, childID, spaceID, syncedAt)
+			n, childWarnings, err := c.walkBlocksAt(ctx, st, pageID, childID, spaceID, walk)
 			warnings = append(warnings, childWarnings...)
 			if err != nil {
 				return count, warnings, err
@@ -176,17 +303,29 @@ func (c Client) ingestComments(ctx context.Context, st *store.Store, pageID, spa
 		}
 		var resp obj
 		if err := c.do(ctx, http.MethodGet, path, nil, &resp); err != nil {
-			if isIgnoredCommentError(err) {
+			if isCommentEndpointDenied(err) {
+				// Endpoint capability, not page sharing: stop comment calls for the
+				// rest of this run only. Nothing is persisted, so the next run probes
+				// again and a restored capability takes effect immediately.
+				if c.comments != nil {
+					c.comments.denied = true
+				}
 				return count, nil
+			}
+			if isIgnoredCommentError(err) {
+				// A page-level denial or missing page is retried daily.
+				if err := st.ClearSyncState(ctx, SourceName, "page_comments", pageID); err != nil {
+					return count, err
+				}
+				return count, st.SetSyncState(ctx, SourceName, "page_comments_unavailable", pageID, c.commentCheckTime().Format(time.RFC3339Nano))
 			}
 			return count, err
 		}
-		for _, item := range asSlice(resp["results"]) {
-			m, ok := item.(map[string]any)
-			if !ok {
-				continue
-			}
-			comment := obj(m)
+		items, err := listObjects(resp, "Notion comments/list")
+		if err != nil {
+			return count, err
+		}
+		for _, comment := range items {
 			createdBy := comment.mapObj("created_by")
 			if err := st.UpsertComment(ctx, store.Comment{
 				ID:             comment.string("id"),
@@ -211,7 +350,10 @@ func (c Client) ingestComments(ctx context.Context, st *store.Store, pageID, spa
 			return count, err
 		}
 		if !more {
-			return count, nil
+			if err := st.ClearSyncState(ctx, SourceName, "page_comments_unavailable", pageID); err != nil {
+				return count, err
+			}
+			return count, st.SetSyncState(ctx, SourceName, "page_comments", pageID, c.commentCheckTime().Format(time.RFC3339Nano))
 		}
 		cursor = next
 	}
