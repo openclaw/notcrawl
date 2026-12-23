@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Text output: show control characters in names and messages as codes and keep labels on one line.
+
 ## 0.7.2 - 2026-12-22
 
 **Highlights:** Fixed a data loss bug in v0.5.4 through v0.7.1. `subscribe --restore REMOTE --help` or `update --restore --ref ""` could delete local pages missing from the snapshot.

@@ -49,6 +49,9 @@ func printRows(w io.Writer, rows *sql.Rows) error {
 	if err != nil {
 		return err
 	}
+	for i := range cols {
+		cols[i] = escapeLine(cols[i])
+	}
 	fmt.Fprintln(w, strings.Join(cols, "\t"))
 	values := make([]any, len(cols))
 	ptrs := make([]any, len(cols))
@@ -67,9 +70,9 @@ func printRows(w io.Writer, rows *sql.Rows) error {
 			case nil:
 				continue
 			case []byte:
-				fmt.Fprint(w, string(x))
+				fmt.Fprint(w, escapeText(string(x)))
 			default:
-				fmt.Fprint(w, x)
+				fmt.Fprint(w, escapeText(fmt.Sprint(x)))
 			}
 		}
 		fmt.Fprintln(w)
