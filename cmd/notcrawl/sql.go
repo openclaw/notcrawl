@@ -49,6 +49,9 @@ func printRows(w io.Writer, rows *sql.Rows) error {
 	if err != nil {
 		return err
 	}
+	for i := range cols {
+		cols[i] = escapeLine(cols[i])
+	}
 	fmt.Fprintln(w, strings.Join(cols, "\t"))
 	values := make([]any, len(cols))
 	ptrs := make([]any, len(cols))
