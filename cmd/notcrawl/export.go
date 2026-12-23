@@ -47,7 +47,7 @@ func runDatabases(ctx context.Context, stdout io.Writer, cfg config.Config) erro
 	}
 	fmt.Fprintln(stdout, "id\tname\tsource")
 	for _, collection := range collections {
-		fmt.Fprintf(stdout, "%s\t%s\t%s\n", collection.ID, collection.Name, collection.Source)
+		fmt.Fprintf(stdout, "%s\t%s\t%s\n", escapeLine(collection.ID), escapeLine(collection.Name), escapeLine(collection.Source))
 	}
 	return nil
 }

@@ -183,7 +183,7 @@ func runReport(ctx context.Context, stdout io.Writer, cfg config.Config) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintln(stdout, string(b))
+	fmt.Fprintln(stdout, escapeText(string(b)))
 	return nil
 }
 

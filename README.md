@@ -138,6 +138,8 @@ Put global options such as `--config` and `--db` before the command. Supply nonb
 
 `sql` accepts one SELECT, WITH, or PRAGMA statement and opens the archive read-only. Leading comments, multiline queries, and quoted punctuation are supported. For a leading SQL line comment, include the comment marker inside the quoted query. A separate `--` before a complete query is a CLI separator. It never creates or migrates the archive; run `sync` first to prepare a new archive or upgrade an older schema.
 
+Text output shows control characters in titles and page text as codes such as `\u001b`. SQL values keep tabs and line breaks. Markdown, CSV and TSV exports keep the original values.
+
 ## Share an archive
 
 Git share mode publishes compressed JSONL table snapshots and normalized Markdown. Another machine can subscribe and search the archive without Notion credentials.

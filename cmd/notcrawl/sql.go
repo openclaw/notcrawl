@@ -67,9 +67,9 @@ func printRows(w io.Writer, rows *sql.Rows) error {
 			case nil:
 				continue
 			case []byte:
-				fmt.Fprint(w, string(x))
+				fmt.Fprint(w, escapeText(string(x)))
 			default:
-				fmt.Fprint(w, x)
+				fmt.Fprint(w, escapeText(fmt.Sprint(x)))
 			}
 		}
 		fmt.Fprintln(w)
