@@ -35,5 +35,5 @@ type notcrawlSearchArgs struct {
 }
 
 func searchField(s string) string {
-	return escapeLine(strings.Join(strings.Fields(s), " "))
+	return strings.Join(strings.Fields(escapeText(s)), " ")
 }

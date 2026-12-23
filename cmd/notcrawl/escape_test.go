@@ -7,7 +7,7 @@ import (
 )
 
 func TestTextOutputShowsControlCharactersAsCodes(t *testing.T) {
-	if got, want := searchField("ti\atle\x1b[1m\n\u009b 👋🏽 שלום"), `ti\u0007tle\u001b[1m \u009b 👋🏽 שלום`; got != want {
+	if got, want := searchField("ti\atle\x1b[1m\n\u009b\u2028 👋🏽 שלום"), `ti\u0007tle\u001b[1m \u009b\u2028 👋🏽 שלום`; got != want {
 		t.Fatalf("search field = %q, want %q", got, want)
 	}
 	if got, want := escapeLine("a\tb\nc\u2028"), `a\u0009b\u000ac\u2028`; got != want {
