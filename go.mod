@@ -6,7 +6,7 @@ toolchain go1.27.5
 
 require (
 	github.com/alecthomas/kong v1.17.0
-	github.com/openclaw/crawlkit v0.19.1
+	github.com/openclaw/crawlkit v0.20.1
 	modernc.org/sqlite v1.64.0
 )
 
